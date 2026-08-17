@@ -64,6 +64,8 @@ Validation is zod at the top of each route file; Prisma errors (e.g. unique cons
 
 `src/api.ts` is the single fetch wrapper: it reads the token from `localStorage`, attaches `Authorization: Bearer`, and throws `ApiError` on non-2xx responses. All pages call it directly (no data-fetching library / cache layer) — each page does its own `useEffect` + `load()` pattern and re-fetches after mutations rather than updating local state optimistically.
 
+`AuthProvider` also auto-logs-out after 5 minutes of inactivity (`IDLE_TIMEOUT_MS` in `AuthContext.tsx`), tracked via `mousemove`/`keydown`/`click`/`scroll`/etc. listeners reset on each event. This is a client-side-only UX policy — the JWT itself is still valid server-side for its full 12h lifetime, so it's not a real session expiry, just clearing local state and forcing a re-login.
+
 Role gating on the frontend (e.g. hiding the "Employés" nav link or the article-creation form for non-managers) is presentation-only; the actual enforcement is server-side in `authorize(...)`.
 
 ### Cross-cutting: status/role/method vocabularies

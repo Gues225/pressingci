@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { api, setToken, getToken } from "../api";
 import type { Employee } from "../types";
@@ -13,6 +13,8 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 const EMPLOYEE_KEY = "pressing_employee";
+const IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+const ACTIVITY_EVENTS = ["mousemove", "mousedown", "keydown", "wheel", "touchstart", "scroll"] as const;
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [employee, setEmployee] = useState<Employee | null>(() => {
@@ -41,6 +43,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem(EMPLOYEE_KEY);
     setEmployee(null);
   }
+
+  useEffect(() => {
+    if (!employee) return;
+
+    let timer: ReturnType<typeof setTimeout>;
+
+    function resetTimer() {
+      clearTimeout(timer);
+      timer = setTimeout(logout, IDLE_TIMEOUT_MS);
+    }
+
+    resetTimer();
+    ACTIVITY_EVENTS.forEach((event) => window.addEventListener(event, resetTimer));
+
+    return () => {
+      clearTimeout(timer);
+      ACTIVITY_EVENTS.forEach((event) => window.removeEventListener(event, resetTimer));
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [employee]);
 
   return (
     <AuthContext.Provider value={{ employee, login, logout, loading }}>
