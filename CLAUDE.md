@@ -22,8 +22,11 @@ npm run lint               # tsc --noEmit (no separate linter configured)
 npm run prisma:generate    # regenerate Prisma client after schema changes
 npm run prisma:migrate     # create + apply a new migration (dev)
 npm run seed                # (re)seed admin user + demo articles
+npm test                    # run the test suite once (vitest run)
+npm run test:watch          # run tests in watch mode
 ```
-There is no test suite configured for the backend.
+
+Backend tests use a separate SQLite file (`server/tests/test.db`, gitignored) and never touch `dev.db`. `tests/globalSetup.ts` pushes the Prisma schema to it once per run; `tests/setup.ts` truncates all tables before every test. `tests/helpers.ts` has `createEmployee`/`createClient`/`createArticle` factories — `createEmployee` mints a JWT directly (via the same `JWT_SECRET` vitest injects, see `vitest.config.ts`) rather than going through `/api/auth/login`, so tests don't need a real login round-trip just to get an authenticated client. Tests run against the real `app` (from `src/app.ts`) via `supertest`, not mocks.
 
 ### Frontend (`client/`)
 ```
@@ -31,8 +34,11 @@ npm run dev       # Vite dev server on :5173, proxies /api -> http://localhost:4
 npm run build      # tsc -b && vite build
 npm run lint        # oxlint
 npm run preview     # preview a production build
+npm test            # run the test suite once (vitest run, jsdom environment)
+npm run test:watch  # run tests in watch mode
 ```
-There is no test suite configured for the frontend.
+
+Frontend tests live in `client/tests/` (not `src/`) and are excluded from the `tsc -b` production build (`tsconfig.app.json` only includes `src`). `tests/setup.ts` registers jest-dom matchers and calls Testing Library's `cleanup()` after every test — omitting that cleanup causes leftover DOM from one test to make the next test's queries match multiple elements, which is exactly the failure mode to watch for if a new test file forgets to rely on the shared setup.
 
 ### First-time setup
 `server/.env` is gitignored (see root `.gitignore`); copy `server/.env.example` to `server/.env` on a fresh clone (`DATABASE_URL`, `JWT_SECRET`, `PORT` — dev defaults are fine as-is). After `npm install` in `server/`, run `npm run prisma:migrate` then `npm run seed` to get a working admin login (`admin@pressing.local` / `admin123`) and demo articles before starting the frontend. See the root [README.md](README.md) for the full clone-to-running walkthrough.
@@ -45,7 +51,7 @@ SQLite via Prisma. **SQLite has no native enum support**, so `Employee.role`, `O
 Core entities: `Employee` (role: ADMIN/GERANT/CAISSIER) → creates `Order`s; `Client` → has `Order`s; `Article` (catalog item + price) → referenced by `OrderItem`; `Order` → has many `OrderItem` (snapshots `unitPrice` from the article at creation time) and many `Payment`. `Order.reference` is a human-readable sequence (`CMD-<year>-<0001>`) generated from `prisma.order.count()` in `orders.ts` — not safe under concurrent writes, fine for the current single-process dev setup.
 
 ### Backend request flow
-`src/index.ts` wires one router per resource under `/api/*` (`auth`, `clients`, `articles`, `orders`, `payments`, `employees`, `dashboard`). Every router except `auth` calls `router.use(authenticate)`; write-heavy routes (`articles` mutations, all of `employees`) additionally call `authorize(...roles)`. Both live in `src/middleware/auth.ts`, which decodes the JWT into `req.auth` (`{ id, role, name }`) — there's no DB round-trip per request to re-check the employee is still active, so a deactivated employee's existing token stays valid until it expires (12h).
+`src/app.ts` builds and exports the Express `app` (all middleware + one router per resource under `/api/*`: `auth`, `clients`, `articles`, `orders`, `payments`, `employees`, `dashboard`) without calling `.listen()`, so tests can drive it directly with `supertest`. `src/index.ts` is just `app.listen(port)` plus the `dotenv/config` load — keep any env-dependent setup out of `app.ts`, or it'll run during tests too, against whatever `.env` happens to be on disk instead of the test env vars `vitest.config.ts` injects. Every router except `auth` calls `router.use(authenticate)`; write-heavy routes (`articles` mutations, all of `employees`) additionally call `authorize(...roles)`. Both live in `src/middleware/auth.ts`, which decodes the JWT into `req.auth` (`{ id, role, name }`) — there's no DB round-trip per request to re-check the employee is still active, so a deactivated employee's existing token stays valid until it expires (12h).
 
 Validation is zod at the top of each route file; Prisma errors (e.g. unique constraint violations) are not caught specially and will surface as unhandled rejections / generic 500s.
 

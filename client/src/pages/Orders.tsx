@@ -9,7 +9,7 @@ interface DraftItem {
   quantity: number;
 }
 
-function isOverdue(order: Order) {
+export function isOverdue(order: Order) {
   if (!order.dueDate) return false;
   if (order.status === "LIVRE" || order.status === "ANNULE") return false;
   return new Date(order.dueDate) < new Date();
