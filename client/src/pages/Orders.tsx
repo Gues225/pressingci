@@ -1,0 +1,229 @@
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import { api } from "../api";
+import type { Article, Client, Order, OrderStatus, PaymentMethod } from "../types";
+import { STATUS_LABELS } from "../types";
+
+interface DraftItem {
+  articleId: string;
+  quantity: number;
+}
+
+export default function Orders() {
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [clients, setClients] = useState<Client[]>([]);
+  const [articles, setArticles] = useState<Article[]>([]);
+
+  const [clientId, setClientId] = useState("");
+  const [items, setItems] = useState<DraftItem[]>([{ articleId: "", quantity: 1 }]);
+  const [error, setError] = useState<string | null>(null);
+
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("ESPECES");
+
+  function load() {
+    api<Order[]>("/orders").then(setOrders);
+  }
+
+  useEffect(() => {
+    load();
+    api<Client[]>("/clients").then(setClients);
+    api<Article[]>("/articles").then(setArticles);
+  }, []);
+
+  function updateItem(index: number, patch: Partial<DraftItem>) {
+    setItems((prev) => prev.map((it, i) => (i === index ? { ...it, ...patch } : it)));
+  }
+
+  function addItemRow() {
+    setItems((prev) => [...prev, { articleId: "", quantity: 1 }]);
+  }
+
+  function removeItemRow(index: number) {
+    setItems((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  async function handleCreate(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const validItems = items.filter((it) => it.articleId && it.quantity > 0);
+    if (!clientId || validItems.length === 0) {
+      setError("Sélectionnez un client et au moins un article");
+      return;
+    }
+    try {
+      await api("/orders", {
+        method: "POST",
+        body: JSON.stringify({ clientId, items: validItems }),
+      });
+      setClientId("");
+      setItems([{ articleId: "", quantity: 1 }]);
+      load();
+    } catch {
+      setError("Impossible de créer la commande");
+    }
+  }
+
+  async function updateStatus(order: Order, status: OrderStatus) {
+    await api(`/orders/${order.id}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    });
+    load();
+  }
+
+  async function addPayment(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedOrder) return;
+    await api("/payments", {
+      method: "POST",
+      body: JSON.stringify({
+        orderId: selectedOrder.id,
+        amount: Number(paymentAmount),
+        method: paymentMethod,
+      }),
+    });
+    setPaymentAmount("");
+    load();
+    setSelectedOrder(null);
+  }
+
+  function orderTotal(order: Order) {
+    return order.items.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0);
+  }
+
+  function orderPaid(order: Order) {
+    return order.payments.reduce((sum, p) => sum + p.amount, 0);
+  }
+
+  return (
+    <div>
+      <h2>Commandes</h2>
+
+      <form className="order-form" onSubmit={handleCreate}>
+        <h3>Nouvelle commande</h3>
+        <select value={clientId} onChange={(e) => setClientId(e.target.value)} required>
+          <option value="">Sélectionner un client</option>
+          {clients.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name} ({c.phone})
+            </option>
+          ))}
+        </select>
+
+        {items.map((item, index) => (
+          <div className="order-item-row" key={index}>
+            <select
+              value={item.articleId}
+              onChange={(e) => updateItem(index, { articleId: e.target.value })}
+              required
+            >
+              <option value="">Article</option>
+              {articles.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name} — {a.price.toLocaleString()} F
+                </option>
+              ))}
+            </select>
+            <input
+              type="number"
+              min="1"
+              value={item.quantity}
+              onChange={(e) => updateItem(index, { quantity: Number(e.target.value) })}
+            />
+            {items.length > 1 && (
+              <button type="button" onClick={() => removeItemRow(index)}>
+                ✕
+              </button>
+            )}
+          </div>
+        ))}
+        <button type="button" onClick={addItemRow}>
+          + Ajouter un article
+        </button>
+        {error && <p className="error">{error}</p>}
+        <button type="submit" className="primary">
+          Créer la commande
+        </button>
+      </form>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Référence</th>
+            <th>Client</th>
+            <th>Statut</th>
+            <th>Total</th>
+            <th>Payé</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {orders.map((order) => (
+            <tr key={order.id}>
+              <td>{order.reference}</td>
+              <td>{order.client.name}</td>
+              <td>
+                <select
+                  value={order.status}
+                  onChange={(e) => updateStatus(order, e.target.value as OrderStatus)}
+                >
+                  {(Object.keys(STATUS_LABELS) as OrderStatus[]).map((s) => (
+                    <option key={s} value={s}>
+                      {STATUS_LABELS[s]}
+                    </option>
+                  ))}
+                </select>
+              </td>
+              <td>{orderTotal(order).toLocaleString()} F</td>
+              <td>{orderPaid(order).toLocaleString()} F</td>
+              <td>
+                <button type="button" onClick={() => setSelectedOrder(order)}>
+                  Encaisser
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {selectedOrder && (
+        <div className="modal-backdrop" onClick={() => setSelectedOrder(null)}>
+          <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={addPayment}>
+            <h3>Paiement — {selectedOrder.reference}</h3>
+            <p>
+              Total: {orderTotal(selectedOrder).toLocaleString()} F — Déjà payé:{" "}
+              {orderPaid(selectedOrder).toLocaleString()} F
+            </p>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="Montant"
+              value={paymentAmount}
+              onChange={(e) => setPaymentAmount(e.target.value)}
+              required
+            />
+            <select
+              value={paymentMethod}
+              onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+            >
+              <option value="ESPECES">Espèces</option>
+              <option value="CARTE">Carte</option>
+              <option value="MOBILE_MONEY">Mobile Money</option>
+            </select>
+            <div className="modal-actions">
+              <button type="button" onClick={() => setSelectedOrder(null)}>
+                Annuler
+              </button>
+              <button type="submit" className="primary">
+                Enregistrer
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

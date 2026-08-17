@@ -1,0 +1,55 @@
+import { Router } from "express";
+import { z } from "zod";
+import { prisma } from "../prisma";
+import { authenticate } from "../middleware/auth";
+
+const router = Router();
+router.use(authenticate);
+
+const clientSchema = z.object({
+  name: z.string().min(1),
+  phone: z.string().min(1),
+  email: z.string().email().optional().or(z.literal("")),
+  address: z.string().optional(),
+});
+
+router.get("/", async (req, res) => {
+  const search = typeof req.query.search === "string" ? req.query.search : undefined;
+  const clients = await prisma.client.findMany({
+    where: search
+      ? { OR: [{ name: { contains: search } }, { phone: { contains: search } }] }
+      : undefined,
+    orderBy: { createdAt: "desc" },
+  });
+  res.json(clients);
+});
+
+router.get("/:id", async (req, res) => {
+  const client = await prisma.client.findUnique({
+    where: { id: req.params.id },
+    include: { orders: { orderBy: { createdAt: "desc" } } },
+  });
+  if (!client) return res.status(404).json({ error: "Client introuvable" });
+  res.json(client);
+});
+
+router.post("/", async (req, res) => {
+  const parsed = clientSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  const client = await prisma.client.create({ data: parsed.data });
+  res.status(201).json(client);
+});
+
+router.put("/:id", async (req, res) => {
+  const parsed = clientSchema.partial().safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  const client = await prisma.client.update({ where: { id: req.params.id }, data: parsed.data });
+  res.json(client);
+});
+
+router.delete("/:id", async (req, res) => {
+  await prisma.client.delete({ where: { id: req.params.id } });
+  res.status(204).send();
+});
+
+export default router;
