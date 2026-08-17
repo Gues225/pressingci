@@ -35,7 +35,7 @@ npm run preview     # preview a production build
 There is no test suite configured for the frontend.
 
 ### First-time setup
-Backend needs a `.env` (already present with local defaults: `DATABASE_URL`, `JWT_SECRET`, `PORT`). After `npm install` in `server/`, run `npm run prisma:migrate` then `npm run seed` to get a working admin login (`admin@pressing.local` / `admin123`) and demo articles before starting the frontend.
+`server/.env` is gitignored (see root `.gitignore`); copy `server/.env.example` to `server/.env` on a fresh clone (`DATABASE_URL`, `JWT_SECRET`, `PORT` — dev defaults are fine as-is). After `npm install` in `server/`, run `npm run prisma:migrate` then `npm run seed` to get a working admin login (`admin@pressing.local` / `admin123`) and demo articles before starting the frontend. See the root [README.md](README.md) for the full clone-to-running walkthrough.
 
 ## Architecture
 
