@@ -4,6 +4,12 @@ import { api } from "../api";
 import type { Article } from "../types";
 import { useAuth } from "../auth/AuthContext";
 
+interface ArticleDraft {
+  name: string;
+  category: string;
+  price: string;
+}
+
 export default function Articles() {
   const { employee } = useAuth();
   const canManage = employee?.role === "ADMIN" || employee?.role === "GERANT";
@@ -12,6 +18,9 @@ export default function Articles() {
   const [category, setCategory] = useState("");
   const [price, setPrice] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<ArticleDraft>({ name: "", category: "", price: "" });
 
   function load() {
     api<Article[]>("/articles").then(setArticles);
@@ -34,6 +43,33 @@ export default function Articles() {
     } catch {
       setError("Impossible de créer l'article");
     }
+  }
+
+  function startEdit(article: Article) {
+    setEditingId(article.id);
+    setDraft({ name: article.name, category: article.category, price: String(article.price) });
+  }
+
+  async function saveEdit(id: string) {
+    await api(`/articles/${id}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        name: draft.name,
+        category: draft.category,
+        price: Number(draft.price),
+      }),
+    });
+    setEditingId(null);
+    load();
+  }
+
+  async function toggleActive(article: Article) {
+    if (article.active) {
+      await api(`/articles/${article.id}`, { method: "DELETE" });
+    } else {
+      await api(`/articles/${article.id}`, { method: "PUT", body: JSON.stringify({ active: true }) });
+    }
+    load();
   }
 
   return (
@@ -67,16 +103,64 @@ export default function Articles() {
             <th>Nom</th>
             <th>Catégorie</th>
             <th>Prix</th>
+            <th>Statut</th>
+            {canManage && <th>Actions</th>}
           </tr>
         </thead>
         <tbody>
-          {articles.map((a) => (
-            <tr key={a.id}>
-              <td>{a.name}</td>
-              <td>{a.category}</td>
-              <td>{a.price.toLocaleString()} F</td>
-            </tr>
-          ))}
+          {articles.map((a) =>
+            editingId === a.id ? (
+              <tr key={a.id}>
+                <td>
+                  <input
+                    value={draft.name}
+                    onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                  />
+                </td>
+                <td>
+                  <input
+                    value={draft.category}
+                    onChange={(e) => setDraft({ ...draft, category: e.target.value })}
+                  />
+                </td>
+                <td>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={draft.price}
+                    onChange={(e) => setDraft({ ...draft, price: e.target.value })}
+                  />
+                </td>
+                <td>{a.active ? "Actif" : "Inactif"}</td>
+                <td className="actions-cell">
+                  <button type="button" className="primary" onClick={() => saveEdit(a.id)}>
+                    Enregistrer
+                  </button>
+                  <button type="button" onClick={() => setEditingId(null)}>
+                    Annuler
+                  </button>
+                </td>
+              </tr>
+            ) : (
+              <tr key={a.id} className={a.active ? undefined : "overdue-row"}>
+                <td>{a.name}</td>
+                <td>{a.category}</td>
+                <td>{a.price.toLocaleString()} F</td>
+                <td>{a.active ? "Actif" : "Inactif"}</td>
+                {canManage && (
+                  <td className="actions-cell">
+                    <button type="button" onClick={() => startEdit(a)}>
+                      Modifier
+                    </button>
+                    <button type="button" onClick={() => toggleActive(a)}>
+                      {a.active ? "Désactiver" : "Réactiver"}
+                    </button>
+                  </td>
+                )}
+              </tr>
+            )
+          )}
         </tbody>
       </table>
     </div>

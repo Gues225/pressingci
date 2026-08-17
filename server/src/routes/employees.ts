@@ -34,6 +34,16 @@ router.post("/", async (req, res) => {
   res.status(201).json(employee);
 });
 
+const passwordSchema = z.object({ password: z.string().min(6) });
+
+router.put("/:id/password", async (req, res) => {
+  const parsed = passwordSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  const passwordHash = await bcrypt.hash(parsed.data.password, 10);
+  await prisma.employee.update({ where: { id: req.params.id }, data: { passwordHash } });
+  res.status(204).send();
+});
+
 router.put("/:id/active", async (req, res) => {
   const active = Boolean(req.body?.active);
   const employee = await prisma.employee.update({

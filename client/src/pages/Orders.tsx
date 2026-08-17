@@ -32,6 +32,13 @@ export default function Orders() {
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("ESPECES");
 
+  const [editingOrder, setEditingOrder] = useState<Order | null>(null);
+  const [editItems, setEditItems] = useState<DraftItem[]>([]);
+  const [editDueDate, setEditDueDate] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const activeArticles = articles.filter((a) => a.active);
+
   function load() {
     const params = new URLSearchParams();
     if (search) params.set("search", search);
@@ -82,6 +89,49 @@ export default function Orders() {
       load();
     } catch {
       setError("Impossible de créer la commande");
+    }
+  }
+
+  function openEdit(order: Order) {
+    setEditingOrder(order);
+    setEditError(null);
+    setEditItems(order.items.map((it) => ({ articleId: it.articleId, quantity: it.quantity })));
+    setEditDueDate(order.dueDate ? order.dueDate.slice(0, 10) : "");
+  }
+
+  function updateEditItem(index: number, patch: Partial<DraftItem>) {
+    setEditItems((prev) => prev.map((it, i) => (i === index ? { ...it, ...patch } : it)));
+  }
+
+  function addEditItemRow() {
+    setEditItems((prev) => [...prev, { articleId: "", quantity: 1 }]);
+  }
+
+  function removeEditItemRow(index: number) {
+    setEditItems((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  async function handleEditSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!editingOrder) return;
+    setEditError(null);
+    const validItems = editItems.filter((it) => it.articleId && it.quantity > 0);
+    if (validItems.length === 0) {
+      setEditError("Ajoutez au moins un article");
+      return;
+    }
+    try {
+      await api(`/orders/${editingOrder.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          items: validItems,
+          dueDate: editDueDate ? new Date(editDueDate).toISOString() : null,
+        }),
+      });
+      setEditingOrder(null);
+      load();
+    } catch {
+      setEditError("Impossible d'enregistrer les modifications");
     }
   }
 
@@ -140,7 +190,7 @@ export default function Orders() {
               required
             >
               <option value="">Article</option>
-              {articles.map((a) => (
+              {activeArticles.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name} — {a.price.toLocaleString()} F
                 </option>
@@ -229,6 +279,11 @@ export default function Orders() {
               <td>{orderTotal(order).toLocaleString()} F</td>
               <td>{orderPaid(order).toLocaleString()} F</td>
               <td className="actions-cell">
+                {order.status !== "LIVRE" && order.status !== "ANNULE" && (
+                  <button type="button" onClick={() => openEdit(order)}>
+                    Modifier
+                  </button>
+                )}
                 <button type="button" onClick={() => setSelectedOrder(order)}>
                   Encaisser
                 </button>
@@ -276,6 +331,68 @@ export default function Orders() {
             </select>
             <div className="modal-actions">
               <button type="button" onClick={() => setSelectedOrder(null)}>
+                Annuler
+              </button>
+              <button type="submit" className="primary">
+                Enregistrer
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {editingOrder && (
+        <div className="modal-backdrop" onClick={() => setEditingOrder(null)}>
+          <form
+            className="modal history-modal"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleEditSubmit}
+          >
+            <h3>Modifier — {editingOrder.reference}</h3>
+
+            {editItems.map((item, index) => (
+              <div className="order-item-row" key={index}>
+                <select
+                  value={item.articleId}
+                  onChange={(e) => updateEditItem(index, { articleId: e.target.value })}
+                  required
+                >
+                  <option value="">Article</option>
+                  {activeArticles.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} — {a.price.toLocaleString()} F
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min="1"
+                  value={item.quantity}
+                  onChange={(e) => updateEditItem(index, { quantity: Number(e.target.value) })}
+                />
+                {editItems.length > 1 && (
+                  <button type="button" onClick={() => removeEditItemRow(index)}>
+                    ✕
+                  </button>
+                )}
+              </div>
+            ))}
+            <button type="button" onClick={addEditItemRow}>
+              + Ajouter un article
+            </button>
+
+            <label>
+              Date d'échéance (optionnel)
+              <input
+                type="date"
+                value={editDueDate}
+                onChange={(e) => setEditDueDate(e.target.value)}
+              />
+            </label>
+
+            {editError && <p className="error">{editError}</p>}
+            <div className="modal-actions">
+              <button type="button" onClick={() => setEditingOrder(null)}>
                 Annuler
               </button>
               <button type="submit" className="primary">

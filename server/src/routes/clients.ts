@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
 import { authenticate } from "../middleware/auth";
 
@@ -53,8 +54,17 @@ router.put("/:id", async (req, res) => {
 });
 
 router.delete("/:id", async (req, res) => {
-  await prisma.client.delete({ where: { id: req.params.id } });
-  res.status(204).send();
+  try {
+    await prisma.client.delete({ where: { id: req.params.id } });
+    res.status(204).send();
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2003") {
+      return res
+        .status(409)
+        .json({ error: "Ce client a des commandes associées et ne peut pas être supprimé" });
+    }
+    throw err;
+  }
 });
 
 export default router;

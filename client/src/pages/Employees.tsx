@@ -12,6 +12,10 @@ export default function Employees() {
   const [role, setRole] = useState<Role>("CAISSIER");
   const [error, setError] = useState<string | null>(null);
 
+  const [resetTarget, setResetTarget] = useState<Employee | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [resetError, setResetError] = useState<string | null>(null);
+
   function load() {
     api<Employee[]>("/employees").then(setEmployees);
   }
@@ -42,6 +46,27 @@ export default function Employees() {
       body: JSON.stringify({ active: !employee.active }),
     });
     load();
+  }
+
+  function openReset(employee: Employee) {
+    setResetTarget(employee);
+    setNewPassword("");
+    setResetError(null);
+  }
+
+  async function handleResetSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!resetTarget) return;
+    setResetError(null);
+    try {
+      await api(`/employees/${resetTarget.id}/password`, {
+        method: "PUT",
+        body: JSON.stringify({ password: newPassword }),
+      });
+      setResetTarget(null);
+    } catch {
+      setResetError("Mot de passe invalide (6 caractères minimum)");
+    }
   }
 
   return (
@@ -88,15 +113,43 @@ export default function Employees() {
               <td>{emp.email}</td>
               <td>{ROLE_LABELS[emp.role]}</td>
               <td>{emp.active ? "Actif" : "Inactif"}</td>
-              <td>
+              <td className="actions-cell">
                 <button type="button" onClick={() => toggleActive(emp)}>
                   {emp.active ? "Désactiver" : "Activer"}
+                </button>
+                <button type="button" onClick={() => openReset(emp)}>
+                  Nouveau mot de passe
                 </button>
               </td>
             </tr>
           ))}
         </tbody>
       </table>
+
+      {resetTarget && (
+        <div className="modal-backdrop" onClick={() => setResetTarget(null)}>
+          <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={handleResetSubmit}>
+            <h3>Nouveau mot de passe — {resetTarget.name}</h3>
+            <input
+              type="password"
+              placeholder="Nouveau mot de passe"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              minLength={6}
+              required
+            />
+            {resetError && <p className="error">{resetError}</p>}
+            <div className="modal-actions">
+              <button type="button" onClick={() => setResetTarget(null)}>
+                Annuler
+              </button>
+              <button type="submit" className="primary">
+                Enregistrer
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

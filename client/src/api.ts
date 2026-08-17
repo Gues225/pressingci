@@ -26,7 +26,11 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 
   const data = await res.json().catch(() => undefined);
   if (!res.ok) {
-    const message = data?.error ? JSON.stringify(data.error) : `Erreur ${res.status}`;
+    const message = !data?.error
+      ? `Erreur ${res.status}`
+      : typeof data.error === "string"
+        ? data.error
+        : JSON.stringify(data.error);
     throw new ApiError(message);
   }
   return data as T;

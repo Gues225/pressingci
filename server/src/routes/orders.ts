@@ -18,6 +18,13 @@ const orderSchema = z.object({
   items: z.array(orderItemSchema).min(1),
 });
 
+const editOrderSchema = z.object({
+  dueDate: z.string().datetime().nullable().optional(),
+  items: z.array(orderItemSchema).min(1),
+});
+
+const LOCKED_STATUSES = new Set(["LIVRE", "ANNULE"]);
+
 const statusSchema = z.object({
   status: z.enum(["RECU", "EN_TRAITEMENT", "PRET", "LIVRE", "ANNULE"]),
 });
@@ -95,6 +102,44 @@ router.post("/", async (req, res) => {
   });
 
   res.status(201).json(order);
+});
+
+router.put("/:id", async (req, res) => {
+  const existing = await prisma.order.findUnique({ where: { id: req.params.id } });
+  if (!existing) return res.status(404).json({ error: "Commande introuvable" });
+  if (LOCKED_STATUSES.has(existing.status)) {
+    return res
+      .status(409)
+      .json({ error: "Une commande livrée ou annulée ne peut plus être modifiée" });
+  }
+
+  const parsed = editOrderSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  const { dueDate, items } = parsed.data;
+
+  const articles = await prisma.article.findMany({
+    where: { id: { in: items.map((i) => i.articleId) } },
+  });
+  if (articles.length !== new Set(items.map((i) => i.articleId)).size) {
+    return res.status(400).json({ error: "Un ou plusieurs articles sont introuvables" });
+  }
+
+  const order = await prisma.order.update({
+    where: { id: req.params.id },
+    data: {
+      dueDate: dueDate === undefined ? undefined : dueDate ? new Date(dueDate) : null,
+      items: {
+        deleteMany: {},
+        create: items.map((item) => {
+          const article = articles.find((a) => a.id === item.articleId)!;
+          return { articleId: item.articleId, quantity: item.quantity, unitPrice: article.price };
+        }),
+      },
+    },
+    include: { client: true, employee: true, items: { include: { article: true } }, payments: true },
+  });
+
+  res.json(order);
 });
 
 router.get("/:id/invoice", async (req, res) => {
