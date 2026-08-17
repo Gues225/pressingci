@@ -73,5 +73,6 @@ Because these are strings end-to-end (not DB enums), the three fixed vocabularie
 - `OrderStatus`: RECU, EN_TRAITEMENT, PRET, LIVRE, ANNULE
 - `Role`: ADMIN, GERANT, CAISSIER
 - `PaymentMethod`: ESPECES, CARTE, MOBILE_MONEY
+- `Article.category` (nullable — unlike the three above, this one is optional): Lavage, Nettoyage à sec, Repassage
 
 Defined in `client/src/types.ts` (TS unions + display-label maps) and re-validated via zod enums in the matching `server/src/routes/*.ts` file.

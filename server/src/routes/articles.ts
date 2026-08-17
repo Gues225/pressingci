@@ -6,9 +6,11 @@ import { authenticate, authorize } from "../middleware/auth";
 const router = Router();
 router.use(authenticate);
 
+export const ARTICLE_CATEGORIES = ["Lavage", "Nettoyage à sec", "Repassage"] as const;
+
 const articleSchema = z.object({
   name: z.string().min(1),
-  category: z.string().min(1),
+  category: z.enum(ARTICLE_CATEGORIES).nullable().optional(),
   price: z.number().positive(),
   active: z.boolean().optional(),
 });

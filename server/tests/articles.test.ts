@@ -47,6 +47,42 @@ describe("/api/articles", () => {
     expect(reactivated.body.active).toBe(true);
   });
 
+  it("allows creating an article with no category", async () => {
+    const { token } = await createEmployee("GERANT");
+
+    const res = await request(app)
+      .post("/api/articles")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ name: "Article sans catégorie", price: 750 });
+
+    expect(res.status).toBe(201);
+    expect(res.body.category).toBeNull();
+  });
+
+  it("rejects a category outside the fixed list", async () => {
+    const { token } = await createEmployee("GERANT");
+
+    const res = await request(app)
+      .post("/api/articles")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ name: "Chemise", category: "Cordonnerie", price: 500 });
+
+    expect(res.status).toBe(400);
+  });
+
+  it("clears a category by setting it back to null", async () => {
+    const { token } = await createEmployee("GERANT");
+    const article = await createArticle({ category: "Lavage" });
+
+    const res = await request(app)
+      .put(`/api/articles/${article.id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ category: null });
+
+    expect(res.status).toBe(200);
+    expect(res.body.category).toBeNull();
+  });
+
   it("still lists inactive articles (frontend decides what to show)", async () => {
     const { token } = await createEmployee();
     const article = await createArticle();

@@ -1,6 +1,8 @@
 export type Role = "ADMIN" | "GERANT" | "CAISSIER";
 export type OrderStatus = "RECU" | "EN_TRAITEMENT" | "PRET" | "LIVRE" | "ANNULE";
 export type PaymentMethod = "ESPECES" | "CARTE" | "MOBILE_MONEY";
+export type ArticleCategory = "Lavage" | "Nettoyage à sec" | "Repassage";
+export const ARTICLE_CATEGORIES: ArticleCategory[] = ["Lavage", "Nettoyage à sec", "Repassage"];
 
 export interface Employee {
   id: string;
@@ -22,7 +24,7 @@ export interface Client {
 export interface Article {
   id: string;
   name: string;
-  category: string;
+  category: ArticleCategory | null;
   price: number;
   active: boolean;
 }

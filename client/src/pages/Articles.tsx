@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "../api";
-import type { Article } from "../types";
+import type { Article, ArticleCategory } from "../types";
+import { ARTICLE_CATEGORIES } from "../types";
 import { useAuth } from "../auth/AuthContext";
 
 interface ArticleDraft {
   name: string;
-  category: string;
+  category: ArticleCategory | "";
   price: string;
 }
 
@@ -15,7 +16,7 @@ export default function Articles() {
   const canManage = employee?.role === "ADMIN" || employee?.role === "GERANT";
   const [articles, setArticles] = useState<Article[]>([]);
   const [name, setName] = useState("");
-  const [category, setCategory] = useState("");
+  const [category, setCategory] = useState<ArticleCategory | "">("");
   const [price, setPrice] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -34,7 +35,7 @@ export default function Articles() {
     try {
       await api("/articles", {
         method: "POST",
-        body: JSON.stringify({ name, category, price: Number(price) }),
+        body: JSON.stringify({ name, category: category || undefined, price: Number(price) }),
       });
       setName("");
       setCategory("");
@@ -47,7 +48,7 @@ export default function Articles() {
 
   function startEdit(article: Article) {
     setEditingId(article.id);
-    setDraft({ name: article.name, category: article.category, price: String(article.price) });
+    setDraft({ name: article.name, category: article.category ?? "", price: String(article.price) });
   }
 
   async function saveEdit(id: string) {
@@ -55,7 +56,7 @@ export default function Articles() {
       method: "PUT",
       body: JSON.stringify({
         name: draft.name,
-        category: draft.category,
+        category: draft.category || null,
         price: Number(draft.price),
       }),
     });
@@ -78,12 +79,14 @@ export default function Articles() {
       {canManage && (
         <form className="inline-form" onSubmit={handleSubmit}>
           <input placeholder="Nom" value={name} onChange={(e) => setName(e.target.value)} required />
-          <input
-            placeholder="Catégorie"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            required
-          />
+          <select value={category} onChange={(e) => setCategory(e.target.value as ArticleCategory | "")}>
+            <option value="">Aucune catégorie</option>
+            {ARTICLE_CATEGORIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
           <input
             placeholder="Prix"
             value={price}
@@ -118,10 +121,19 @@ export default function Articles() {
                   />
                 </td>
                 <td>
-                  <input
+                  <select
                     value={draft.category}
-                    onChange={(e) => setDraft({ ...draft, category: e.target.value })}
-                  />
+                    onChange={(e) =>
+                      setDraft({ ...draft, category: e.target.value as ArticleCategory | "" })
+                    }
+                  >
+                    <option value="">Aucune catégorie</option>
+                    {ARTICLE_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
                 </td>
                 <td>
                   <input
@@ -145,7 +157,7 @@ export default function Articles() {
             ) : (
               <tr key={a.id} className={a.active ? undefined : "overdue-row"}>
                 <td>{a.name}</td>
-                <td>{a.category}</td>
+                <td>{a.category || "—"}</td>
                 <td>{a.price.toLocaleString()} F</td>
                 <td>{a.active ? "Actif" : "Inactif"}</td>
                 {canManage && (
