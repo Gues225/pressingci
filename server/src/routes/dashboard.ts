@@ -5,12 +5,25 @@ import { authenticate } from "../middleware/auth";
 const router = Router();
 router.use(authenticate);
 
+// "Today"/"this month" are business-local concepts. Comparing via
+// toISOString() (UTC) would put late-evening activity into the wrong day
+// whenever the server's local timezone is ahead of UTC — this app assumes
+// the server runs in the same timezone as the pressing shop it serves.
+function localDateKey(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 router.get("/summary", async (_req, res) => {
-  const [orders, clientCount] = await Promise.all([
+  const [orders, clientCount, stockItems, expenses] = await Promise.all([
     prisma.order.findMany({
       include: { items: true, payments: true, client: true },
     }),
     prisma.client.count(),
+    prisma.stockItem.findMany({ where: { active: true } }),
+    prisma.expense.findMany(),
   ]);
 
   const now = new Date();
@@ -43,12 +56,26 @@ router.get("/summary", async (_req, res) => {
   for (let i = 6; i >= 0; i--) {
     const day = new Date(now);
     day.setDate(day.getDate() - i);
-    const dayKey = day.toISOString().slice(0, 10);
+    const dayKey = localDateKey(day);
     const amount = orders
       .flatMap((o) => o.payments)
-      .filter((p) => p.createdAt.toISOString().slice(0, 10) === dayKey)
+      .filter((p) => localDateKey(p.createdAt) === dayKey)
       .reduce((sum, p) => sum + p.amount, 0);
     revenueByDay.push({ date: dayKey, amount });
+  }
+
+  const lowStockItems = stockItems
+    .filter((item) => item.quantity <= item.minThreshold)
+    .map((item) => ({ id: item.id, name: item.name, quantity: item.quantity, unit: item.unit }));
+
+  const todayKey = localDateKey(now);
+  const monthKey = todayKey.slice(0, 7);
+  let todayExpenses = 0;
+  let monthExpenses = 0;
+  for (const expense of expenses) {
+    const key = localDateKey(expense.date);
+    if (key === todayKey) todayExpenses += expense.amount;
+    if (key.slice(0, 7) === monthKey) monthExpenses += expense.amount;
   }
 
   res.json({
@@ -60,6 +87,10 @@ router.get("/summary", async (_req, res) => {
     overdueOrders: overdueOrders.slice(0, 10),
     statusCounts,
     revenueByDay,
+    lowStockCount: lowStockItems.length,
+    lowStockItems: lowStockItems.slice(0, 10),
+    todayExpenses,
+    monthExpenses,
   });
 });
 

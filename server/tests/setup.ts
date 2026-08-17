@@ -7,6 +7,9 @@ beforeEach(async () => {
   await prisma.order.deleteMany();
   await prisma.article.deleteMany();
   await prisma.client.deleteMany();
+  await prisma.stockMovement.deleteMany();
+  await prisma.stockItem.deleteMany();
+  await prisma.expense.deleteMany();
   await prisma.employee.deleteMany();
 });
 

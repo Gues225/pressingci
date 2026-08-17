@@ -12,7 +12,10 @@ datasource db {
 //   Employee.role    -> ADMIN | GERANT | CAISSIER
 //   Order.status     -> RECU | EN_TRAITEMENT | PRET | LIVRE | ANNULE
 //   Payment.method   -> ESPECES | CARTE | MOBILE_MONEY
-//   Article.category -> Lavage | Nettoyage à sec | Repassage (optional)
+//   Article.category      -> Lavage | Nettoyage à sec | Repassage (optional)
+//   StockMovement.type    -> ENTREE | SORTIE
+//   Expense.category      -> Fournitures | Salaires | Loyer | Électricité | Eau |
+//                             Transport | Maintenance | Autre (optional)
 
 model Employee {
   id           String   @id @default(cuid())
@@ -23,7 +26,9 @@ model Employee {
   active       Boolean  @default(true)
   createdAt    DateTime @default(now())
 
-  orders Order[]
+  orders         Order[]
+  stockMovements StockMovement[]
+  expenses       Expense[]
 }
 
 model Client {
@@ -81,4 +86,40 @@ model Payment {
   amount    Float
   method    String
   createdAt DateTime @default(now())
+}
+
+model StockItem {
+  id           String   @id @default(cuid())
+  name         String
+  unit         String
+  quantity     Float    @default(0)
+  minThreshold Float    @default(0)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  movements StockMovement[]
+}
+
+model StockMovement {
+  id          String    @id @default(cuid())
+  stockItem   StockItem @relation(fields: [stockItemId], references: [id], onDelete: Cascade)
+  stockItemId String
+  type        String
+  quantity    Float
+  note        String?
+  employee    Employee  @relation(fields: [employeeId], references: [id])
+  employeeId  String
+  createdAt   DateTime  @default(now())
+}
+
+model Expense {
+  id         String   @id @default(cuid())
+  label      String
+  category   String?
+  amount     Float
+  date       DateTime @default(now())
+  note       String?
+  employee   Employee @relation(fields: [employeeId], references: [id])
+  employeeId String
+  createdAt  DateTime @default(now())
 }

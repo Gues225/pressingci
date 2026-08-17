@@ -12,6 +12,10 @@ interface Summary {
   overdueOrders: { reference: string; clientName: string; dueDate: string }[];
   statusCounts: Record<string, number>;
   revenueByDay: { date: string; amount: number }[];
+  lowStockCount: number;
+  lowStockItems: { id: string; name: string; quantity: number; unit: string }[];
+  todayExpenses: number;
+  monthExpenses: number;
 }
 
 export default function Dashboard() {
@@ -48,6 +52,18 @@ export default function Dashboard() {
         <div className="stat-card">
           <div className="stat-value">{summary.overdueCount}</div>
           <div className="stat-label">En retard</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-value">{summary.todayExpenses.toLocaleString()} F</div>
+          <div className="stat-label">Dépenses du jour</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-value">{summary.monthExpenses.toLocaleString()} F</div>
+          <div className="stat-label">Dépenses du mois</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-value">{summary.lowStockCount}</div>
+          <div className="stat-label">Stock bas</div>
         </div>
         {(Object.keys(STATUS_LABELS) as OrderStatus[]).map((status) => (
           <div className="stat-card" key={status}>
@@ -91,6 +107,30 @@ export default function Dashboard() {
                 <td>{o.reference}</td>
                 <td>{o.clientName}</td>
                 <td>{new Date(o.dueDate).toLocaleDateString("fr-FR")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      <h3 className="section-title">Stock bas</h3>
+      {summary.lowStockItems.length === 0 ? (
+        <p>Aucun article en stock bas.</p>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th>Article</th>
+              <th>Quantité restante</th>
+            </tr>
+          </thead>
+          <tbody>
+            {summary.lowStockItems.map((item) => (
+              <tr key={item.id} className="overdue-row">
+                <td>{item.name}</td>
+                <td>
+                  {item.quantity} {item.unit}
+                </td>
               </tr>
             ))}
           </tbody>

@@ -4,6 +4,29 @@ export type PaymentMethod = "ESPECES" | "CARTE" | "MOBILE_MONEY";
 export type ArticleCategory = "Lavage" | "Nettoyage à sec" | "Repassage";
 export const ARTICLE_CATEGORIES: ArticleCategory[] = ["Lavage", "Nettoyage à sec", "Repassage"];
 
+export type StockMovementType = "ENTREE" | "SORTIE";
+
+export type ExpenseCategory =
+  | "Fournitures"
+  | "Salaires"
+  | "Loyer"
+  | "Électricité"
+  | "Eau"
+  | "Transport"
+  | "Maintenance"
+  | "Autre";
+
+export const EXPENSE_CATEGORIES: ExpenseCategory[] = [
+  "Fournitures",
+  "Salaires",
+  "Loyer",
+  "Électricité",
+  "Eau",
+  "Transport",
+  "Maintenance",
+  "Autre",
+];
+
 export interface Employee {
   id: string;
   name: string;
@@ -54,6 +77,37 @@ export interface Order {
   items: OrderItem[];
   payments: Payment[];
   dueDate?: string | null;
+  createdAt: string;
+}
+
+export interface StockItem {
+  id: string;
+  name: string;
+  unit: string;
+  quantity: number;
+  minThreshold: number;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface StockMovement {
+  id: string;
+  stockItemId: string;
+  type: StockMovementType;
+  quantity: number;
+  note?: string | null;
+  employee: Employee;
+  createdAt: string;
+}
+
+export interface Expense {
+  id: string;
+  label: string;
+  category: ExpenseCategory | null;
+  amount: number;
+  date: string;
+  note?: string | null;
+  employee: Employee;
   createdAt: string;
 }
 

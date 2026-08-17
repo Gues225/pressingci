@@ -41,3 +41,17 @@ export async function createArticle(overrides: Partial<{ name: string; category:
     },
   });
 }
+
+export async function createStockItem(
+  overrides: Partial<{ name: string; unit: string; quantity: number; minThreshold: number }> = {}
+) {
+  counter += 1;
+  return prisma.stockItem.create({
+    data: {
+      name: overrides.name ?? `Stock ${counter}`,
+      unit: overrides.unit ?? "unité",
+      quantity: overrides.quantity ?? 10,
+      minThreshold: overrides.minThreshold ?? 2,
+    },
+  });
+}
