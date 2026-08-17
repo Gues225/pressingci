@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import PDFDocument from "pdfkit";
 import { prisma } from "../prisma";
 import { authenticate } from "../middleware/auth";
 
@@ -21,6 +22,12 @@ const statusSchema = z.object({
   status: z.enum(["RECU", "EN_TRAITEMENT", "PRET", "LIVRE", "ANNULE"]),
 });
 
+function formatAmount(n: number) {
+  // pdfkit's built-in Helvetica font can't render the narrow no-break space
+  // that Number.toLocaleString("fr-FR") uses as a thousands separator.
+  return `${n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ")} F`;
+}
+
 async function nextReference() {
   const count = await prisma.order.count();
   const year = new Date().getFullYear();
@@ -29,8 +36,20 @@ async function nextReference() {
 
 router.get("/", async (req, res) => {
   const status = typeof req.query.status === "string" ? req.query.status : undefined;
+  const search = typeof req.query.search === "string" ? req.query.search.trim() : undefined;
   const orders = await prisma.order.findMany({
-    where: status ? { status: status as any } : undefined,
+    where: {
+      status: status || undefined,
+      ...(search
+        ? {
+            OR: [
+              { reference: { contains: search } },
+              { client: { name: { contains: search } } },
+              { client: { phone: { contains: search } } },
+            ],
+          }
+        : {}),
+    },
     include: { client: true, employee: true, items: { include: { article: true } }, payments: true },
     orderBy: { createdAt: "desc" },
   });
@@ -76,6 +95,69 @@ router.post("/", async (req, res) => {
   });
 
   res.status(201).json(order);
+});
+
+router.get("/:id/invoice", async (req, res) => {
+  const order = await prisma.order.findUnique({
+    where: { id: req.params.id },
+    include: { client: true, items: { include: { article: true } }, payments: true },
+  });
+  if (!order) return res.status(404).json({ error: "Commande introuvable" });
+
+  const total = order.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+  const paid = order.payments.reduce((sum, p) => sum + p.amount, 0);
+
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `attachment; filename="${order.reference}.pdf"`);
+
+  const doc = new PDFDocument({ margin: 50 });
+  doc.pipe(res);
+
+  doc.fontSize(20).text("Pressing — Facture", { align: "left" });
+  doc.moveDown(0.5);
+  doc.fontSize(10).fillColor("#555").text(`Référence: ${order.reference}`);
+  doc.text(`Date: ${order.createdAt.toLocaleDateString("fr-FR")}`);
+  if (order.dueDate) doc.text(`Échéance: ${order.dueDate.toLocaleDateString("fr-FR")}`);
+  doc.moveDown();
+
+  doc.fillColor("#000").fontSize(12).text("Client", { underline: true });
+  doc.fontSize(10).text(order.client.name);
+  doc.text(order.client.phone);
+  if (order.client.address) doc.text(order.client.address);
+  doc.moveDown();
+
+  const tableTop = doc.y;
+  doc.fontSize(10).fillColor("#000");
+  doc.text("Article", 50, tableTop, { width: 220 });
+  doc.text("Qté", 270, tableTop, { width: 60, align: "right" });
+  doc.text("Prix unit.", 340, tableTop, { width: 80, align: "right" });
+  doc.text("Sous-total", 430, tableTop, { width: 80, align: "right" });
+  doc.moveTo(50, tableTop + 15).lineTo(510, tableTop + 15).stroke();
+
+  let y = tableTop + 22;
+  for (const item of order.items) {
+    doc.text(item.article.name, 50, y, { width: 220 });
+    doc.text(String(item.quantity), 270, y, { width: 60, align: "right" });
+    doc.text(formatAmount(item.unitPrice), 340, y, { width: 80, align: "right" });
+    doc.text(formatAmount(item.unitPrice * item.quantity), 430, y, {
+      width: 80,
+      align: "right",
+    });
+    y += 20;
+  }
+
+  doc.moveTo(50, y + 4).lineTo(510, y + 4).stroke();
+  y += 14;
+  doc.fontSize(11).text(`Total: ${formatAmount(total)}`, 340, y, { width: 170, align: "right" });
+  y += 16;
+  doc.text(`Payé: ${formatAmount(paid)}`, 340, y, { width: 170, align: "right" });
+  y += 16;
+  doc.fontSize(12).text(`Reste à payer: ${formatAmount(total - paid)}`, 340, y, {
+    width: 170,
+    align: "right",
+  });
+
+  doc.end();
 });
 
 router.patch("/:id/status", async (req, res) => {

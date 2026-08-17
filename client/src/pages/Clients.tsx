@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "../api";
-import type { Client } from "../types";
+import type { Client, Order } from "../types";
+import { STATUS_LABELS } from "../types";
+
+type ClientWithOrders = Client & { orders: Order[] };
 
 export default function Clients() {
   const [clients, setClients] = useState<Client[]>([]);
@@ -9,6 +12,8 @@ export default function Clients() {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  const [selectedClient, setSelectedClient] = useState<ClientWithOrders | null>(null);
 
   function load() {
     api<Client[]>("/clients").then(setClients);
@@ -31,6 +36,15 @@ export default function Clients() {
     } catch {
       setError("Impossible de créer le client (vérifiez les champs)");
     }
+  }
+
+  async function openHistory(client: Client) {
+    const detail = await api<ClientWithOrders>(`/clients/${client.id}`);
+    setSelectedClient(detail);
+  }
+
+  function orderTotal(order: Order) {
+    return order.items.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0);
   }
 
   return (
@@ -63,7 +77,7 @@ export default function Clients() {
         </thead>
         <tbody>
           {clients.map((c) => (
-            <tr key={c.id}>
+            <tr key={c.id} className="clickable-row" onClick={() => openHistory(c)}>
               <td>{c.name}</td>
               <td>{c.phone}</td>
               <td>{c.email || "—"}</td>
@@ -71,6 +85,47 @@ export default function Clients() {
           ))}
         </tbody>
       </table>
+
+      {selectedClient && (
+        <div className="modal-backdrop" onClick={() => setSelectedClient(null)}>
+          <div className="modal history-modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Historique — {selectedClient.name}</h3>
+            <p>
+              {selectedClient.phone}
+              {selectedClient.email ? ` · ${selectedClient.email}` : ""}
+            </p>
+            {selectedClient.orders.length === 0 ? (
+              <p>Aucune commande pour ce client.</p>
+            ) : (
+              <table>
+                <thead>
+                  <tr>
+                    <th>Référence</th>
+                    <th>Date</th>
+                    <th>Statut</th>
+                    <th>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedClient.orders.map((order) => (
+                    <tr key={order.id}>
+                      <td>{order.reference}</td>
+                      <td>{new Date(order.createdAt).toLocaleDateString("fr-FR")}</td>
+                      <td>{STATUS_LABELS[order.status]}</td>
+                      <td>{orderTotal(order).toLocaleString()} F</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <div className="modal-actions">
+              <button type="button" onClick={() => setSelectedClient(null)}>
+                Fermer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

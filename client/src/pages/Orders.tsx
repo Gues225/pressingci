@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { api } from "../api";
+import { api, downloadFile } from "../api";
 import type { Article, Client, Order, OrderStatus, PaymentMethod } from "../types";
 import { STATUS_LABELS } from "../types";
 
@@ -9,12 +9,22 @@ interface DraftItem {
   quantity: number;
 }
 
+function isOverdue(order: Order) {
+  if (!order.dueDate) return false;
+  if (order.status === "LIVRE" || order.status === "ANNULE") return false;
+  return new Date(order.dueDate) < new Date();
+}
+
 export default function Orders() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
 
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<OrderStatus | "">("");
+
   const [clientId, setClientId] = useState("");
+  const [dueDate, setDueDate] = useState("");
   const [items, setItems] = useState<DraftItem[]>([{ articleId: "", quantity: 1 }]);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,11 +33,16 @@ export default function Orders() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("ESPECES");
 
   function load() {
-    api<Order[]>("/orders").then(setOrders);
+    const params = new URLSearchParams();
+    if (search) params.set("search", search);
+    if (statusFilter) params.set("status", statusFilter);
+    const qs = params.toString();
+    api<Order[]>(`/orders${qs ? `?${qs}` : ""}`).then(setOrders);
   }
 
+  useEffect(load, [search, statusFilter]);
+
   useEffect(() => {
-    load();
     api<Client[]>("/clients").then(setClients);
     api<Article[]>("/articles").then(setArticles);
   }, []);
@@ -55,9 +70,14 @@ export default function Orders() {
     try {
       await api("/orders", {
         method: "POST",
-        body: JSON.stringify({ clientId, items: validItems }),
+        body: JSON.stringify({
+          clientId,
+          items: validItems,
+          dueDate: dueDate ? new Date(dueDate).toISOString() : undefined,
+        }),
       });
       setClientId("");
+      setDueDate("");
       setItems([{ articleId: "", quantity: 1 }]);
       load();
     } catch {
@@ -142,11 +162,36 @@ export default function Orders() {
         <button type="button" onClick={addItemRow}>
           + Ajouter un article
         </button>
+
+        <label>
+          Date d'échéance (optionnel)
+          <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+        </label>
+
         {error && <p className="error">{error}</p>}
         <button type="submit" className="primary">
           Créer la commande
         </button>
       </form>
+
+      <div className="inline-form">
+        <input
+          placeholder="Rechercher (référence, client, téléphone)"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as OrderStatus | "")}
+        >
+          <option value="">Tous les statuts</option>
+          {(Object.keys(STATUS_LABELS) as OrderStatus[]).map((s) => (
+            <option key={s} value={s}>
+              {STATUS_LABELS[s]}
+            </option>
+          ))}
+        </select>
+      </div>
 
       <table>
         <thead>
@@ -154,6 +199,7 @@ export default function Orders() {
             <th>Référence</th>
             <th>Client</th>
             <th>Statut</th>
+            <th>Échéance</th>
             <th>Total</th>
             <th>Payé</th>
             <th>Actions</th>
@@ -161,7 +207,7 @@ export default function Orders() {
         </thead>
         <tbody>
           {orders.map((order) => (
-            <tr key={order.id}>
+            <tr key={order.id} className={isOverdue(order) ? "overdue-row" : undefined}>
               <td>{order.reference}</td>
               <td>{order.client.name}</td>
               <td>
@@ -176,15 +222,30 @@ export default function Orders() {
                   ))}
                 </select>
               </td>
+              <td>
+                {order.dueDate ? new Date(order.dueDate).toLocaleDateString("fr-FR") : "—"}
+                {isOverdue(order) && <span className="badge-overdue">En retard</span>}
+              </td>
               <td>{orderTotal(order).toLocaleString()} F</td>
               <td>{orderPaid(order).toLocaleString()} F</td>
-              <td>
+              <td className="actions-cell">
                 <button type="button" onClick={() => setSelectedOrder(order)}>
                   Encaisser
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadFile(`/orders/${order.id}/invoice`, `${order.reference}.pdf`)}
+                >
+                  Facture
                 </button>
               </td>
             </tr>
           ))}
+          {orders.length === 0 && (
+            <tr>
+              <td colSpan={7}>Aucune commande trouvée.</td>
+            </tr>
+          )}
         </tbody>
       </table>
 

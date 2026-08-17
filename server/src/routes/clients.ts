@@ -27,7 +27,12 @@ router.get("/", async (req, res) => {
 router.get("/:id", async (req, res) => {
   const client = await prisma.client.findUnique({
     where: { id: req.params.id },
-    include: { orders: { orderBy: { createdAt: "desc" } } },
+    include: {
+      orders: {
+        orderBy: { createdAt: "desc" },
+        include: { items: { include: { article: true } }, payments: true },
+      },
+    },
   });
   if (!client) return res.status(404).json({ error: "Client introuvable" });
   res.json(client);
