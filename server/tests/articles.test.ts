@@ -4,7 +4,7 @@ import { app } from "../src/app";
 import { createEmployee, createArticle } from "./helpers";
 
 describe("/api/articles", () => {
-  it("lets CAISSIER read but not create articles", async () => {
+  it("lets CAISSIER read and create articles — cashiers are allowed to manage the catalog", async () => {
     const { token } = await createEmployee("CAISSIER");
 
     const list = await request(app).get("/api/articles").set("Authorization", `Bearer ${token}`);
@@ -14,7 +14,7 @@ describe("/api/articles", () => {
       .post("/api/articles")
       .set("Authorization", `Bearer ${token}`)
       .send({ name: "Chemise", category: "Repassage", price: 500 });
-    expect(created.status).toBe(403);
+    expect(created.status).toBe(201);
   });
 
   it("lets GERANT create, edit and deactivate/reactivate an article", async () => {

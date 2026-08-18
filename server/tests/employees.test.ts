@@ -5,9 +5,18 @@ import { createEmployee } from "./helpers";
 
 describe("/api/employees", () => {
   it("forbids non-admins from listing employees", async () => {
-    const { token } = await createEmployee("GERANT");
-    const res = await request(app).get("/api/employees").set("Authorization", `Bearer ${token}`);
-    expect(res.status).toBe(403);
+    const gerant = await createEmployee("GERANT");
+    const caissier = await createEmployee("CAISSIER");
+
+    const gerantRes = await request(app)
+      .get("/api/employees")
+      .set("Authorization", `Bearer ${gerant.token}`);
+    expect(gerantRes.status).toBe(403);
+
+    const caissierRes = await request(app)
+      .get("/api/employees")
+      .set("Authorization", `Bearer ${caissier.token}`);
+    expect(caissierRes.status).toBe(403);
   });
 
   it("lets an admin create an employee", async () => {

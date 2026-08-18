@@ -3,8 +3,6 @@ import type { FormEvent } from "react";
 import { api } from "../api";
 import type { Article, ArticleCategory } from "../types";
 import { ARTICLE_CATEGORIES } from "../types";
-import { useAuth } from "../auth/AuthContext";
-
 interface ArticleDraft {
   name: string;
   category: ArticleCategory | "";
@@ -12,8 +10,6 @@ interface ArticleDraft {
 }
 
 export default function Articles() {
-  const { employee } = useAuth();
-  const canManage = employee?.role === "ADMIN" || employee?.role === "GERANT";
   const [articles, setArticles] = useState<Article[]>([]);
   const [name, setName] = useState("");
   const [category, setCategory] = useState<ArticleCategory | "">("");
@@ -76,29 +72,27 @@ export default function Articles() {
   return (
     <div>
       <h2>Articles &amp; tarifs</h2>
-      {canManage && (
-        <form className="inline-form" onSubmit={handleSubmit}>
-          <input placeholder="Nom" value={name} onChange={(e) => setName(e.target.value)} required />
-          <select value={category} onChange={(e) => setCategory(e.target.value as ArticleCategory | "")}>
-            <option value="">Aucune catégorie</option>
-            {ARTICLE_CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-          <input
-            placeholder="Prix"
-            value={price}
-            onChange={(e) => setPrice(e.target.value)}
-            type="number"
-            min="0"
-            step="0.01"
-            required
-          />
-          <button type="submit">Ajouter</button>
-        </form>
-      )}
+      <form className="inline-form" onSubmit={handleSubmit}>
+        <input placeholder="Nom" value={name} onChange={(e) => setName(e.target.value)} required />
+        <select value={category} onChange={(e) => setCategory(e.target.value as ArticleCategory | "")}>
+          <option value="">Aucune catégorie</option>
+          {ARTICLE_CATEGORIES.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+        <input
+          placeholder="Prix"
+          value={price}
+          onChange={(e) => setPrice(e.target.value)}
+          type="number"
+          min="0"
+          step="0.01"
+          required
+        />
+        <button type="submit">Ajouter</button>
+      </form>
       {error && <p className="error">{error}</p>}
       <table>
         <thead>
@@ -107,7 +101,7 @@ export default function Articles() {
             <th>Catégorie</th>
             <th>Prix</th>
             <th>Statut</th>
-            {canManage && <th>Actions</th>}
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -160,16 +154,14 @@ export default function Articles() {
                 <td>{a.category || "—"}</td>
                 <td>{a.price.toLocaleString()} F</td>
                 <td>{a.active ? "Actif" : "Inactif"}</td>
-                {canManage && (
-                  <td className="actions-cell">
-                    <button type="button" onClick={() => startEdit(a)}>
-                      Modifier
-                    </button>
-                    <button type="button" onClick={() => toggleActive(a)}>
-                      {a.active ? "Désactiver" : "Réactiver"}
-                    </button>
-                  </td>
-                )}
+                <td className="actions-cell">
+                  <button type="button" onClick={() => startEdit(a)}>
+                    Modifier
+                  </button>
+                  <button type="button" onClick={() => toggleActive(a)}>
+                    {a.active ? "Désactiver" : "Réactiver"}
+                  </button>
+                </td>
               </tr>
             )
           )}
