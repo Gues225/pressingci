@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../prisma";
 import { authenticate, authorize } from "../middleware/auth";
+import { toCsv } from "../csv";
 
 const router = Router();
 router.use(authenticate);
@@ -42,6 +43,32 @@ router.get("/", async (req, res) => {
     orderBy: { date: "desc" },
   });
   res.json(expenses);
+});
+
+router.get("/export", authorize("ADMIN", "GERANT"), async (req, res) => {
+  const category = typeof req.query.category === "string" ? req.query.category : undefined;
+  const from = typeof req.query.from === "string" ? new Date(req.query.from) : undefined;
+  const to = typeof req.query.to === "string" ? new Date(req.query.to) : undefined;
+
+  const expenses = await prisma.expense.findMany({
+    where: { category: category || undefined, date: { gte: from, lte: to } },
+    include: { employee: true },
+    orderBy: { date: "asc" },
+  });
+
+  const rows = expenses.map((e) => [
+    e.date.toLocaleDateString("fr-FR"),
+    e.label,
+    e.category ?? "",
+    e.amount,
+    e.employee.name,
+    e.note ?? "",
+  ]);
+
+  const csv = toCsv(["Date", "Libellé", "Catégorie", "Montant", "Employé", "Note"], rows);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="depenses.csv"');
+  res.send(csv);
 });
 
 router.post("/", authorize("ADMIN", "GERANT"), async (req, res) => {

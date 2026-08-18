@@ -2,7 +2,8 @@ import { Router } from "express";
 import { z } from "zod";
 import PDFDocument from "pdfkit";
 import { prisma } from "../prisma";
-import { authenticate } from "../middleware/auth";
+import { authenticate, authorize } from "../middleware/auth";
+import { toCsv } from "../csv";
 
 const router = Router();
 router.use(authenticate);
@@ -87,6 +88,43 @@ router.get("/", async (req, res) => {
 
   const orders = await prisma.order.findMany({ where, include, orderBy });
   res.json(orders);
+});
+
+// Registered before /:id so "export" isn't swallowed as an order id by
+// that route — Express matches routes in registration order, and /:id
+// would otherwise match GET /orders/export just as happily.
+router.get("/export", authorize("ADMIN", "GERANT"), async (req, res) => {
+  const from = typeof req.query.from === "string" ? new Date(req.query.from) : undefined;
+  const to = typeof req.query.to === "string" ? new Date(req.query.to) : undefined;
+
+  const orders = await prisma.order.findMany({
+    where: { createdAt: { gte: from, lte: to } },
+    include: { client: true, items: true, payments: true },
+    orderBy: { createdAt: "asc" },
+  });
+
+  const rows = orders.map((order) => {
+    const total = order.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+    const paid = order.payments.reduce((sum, p) => sum + p.amount, 0);
+    return [
+      order.reference,
+      order.createdAt.toLocaleDateString("fr-FR"),
+      order.client.name,
+      order.client.phone,
+      order.status,
+      total,
+      paid,
+      total - paid,
+    ];
+  });
+
+  const csv = toCsv(
+    ["Référence", "Date", "Client", "Téléphone", "Statut", "Total", "Payé", "Reste dû"],
+    rows
+  );
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="commandes.csv"');
+  res.send(csv);
 });
 
 router.get("/:id", async (req, res) => {

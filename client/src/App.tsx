@@ -10,6 +10,7 @@ import Articles from "./pages/Articles";
 import Employees from "./pages/Employees";
 import Stock from "./pages/Stock";
 import Expenses from "./pages/Expenses";
+import Export from "./pages/Export";
 
 export default function App() {
   return (
@@ -25,6 +26,7 @@ export default function App() {
               <Route path="/articles" element={<Articles />} />
               <Route path="/stock" element={<Stock />} />
               <Route path="/depenses" element={<Expenses />} />
+              <Route path="/export" element={<Export />} />
               <Route path="/employes" element={<Employees />} />
             </Route>
           </Routes>

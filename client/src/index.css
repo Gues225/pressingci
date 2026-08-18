@@ -406,6 +406,26 @@ th.sortable:hover {
   opacity: 0.6;
 }
 
+/* Export */
+.export-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.export-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 20px;
+  text-align: center;
+}
+
+.export-card h3 {
+  margin-bottom: 14px;
+}
+
 /* Pagination */
 .pagination {
   display: flex;

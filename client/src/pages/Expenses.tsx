@@ -6,6 +6,7 @@ import { EXPENSE_CATEGORIES } from "../types";
 import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../components/ToastContext";
 import { useSortableData } from "../useSortableData";
+import { todayInputValue } from "../dateUtils";
 
 interface ExpenseDraft {
   label: string;
@@ -13,16 +14,6 @@ interface ExpenseDraft {
   amount: string;
   date: string;
   note: string;
-}
-
-function todayInputValue() {
-  // Use local calendar date, not UTC — toISOString() would show yesterday's
-  // date for part of the day in timezones ahead of UTC.
-  const d = new Date();
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
 }
 
 export default function Expenses() {
