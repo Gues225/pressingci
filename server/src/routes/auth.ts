@@ -5,6 +5,7 @@ import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import { prisma } from "../prisma";
 import { authenticate, SESSION_COOKIE } from "../middleware/auth";
+import { logActivity } from "../activityLog";
 
 const router = Router();
 
@@ -57,11 +58,23 @@ router.post("/login", loginRateLimit, async (req, res) => {
 
   const employee = await prisma.employee.findUnique({ where: { email } });
   if (!employee || !employee.active) {
+    await logActivity({
+      employeeId: employee?.id,
+      action: "LOGIN_FAILED",
+      entityType: "Auth",
+      details: `Email: ${email}`,
+    });
     return res.status(401).json({ error: "Identifiants incorrects" });
   }
 
   if (employee.lockedUntil && employee.lockedUntil > new Date()) {
     const minutesLeft = Math.ceil((employee.lockedUntil.getTime() - Date.now()) / 60000);
+    await logActivity({
+      employeeId: employee.id,
+      action: "LOGIN_BLOCKED",
+      entityType: "Auth",
+      details: "Tentative de connexion sur un compte verrouillé",
+    });
     return res.status(423).json({
       error: `Compte temporairement bloqué suite à plusieurs échecs. Réessayez dans ${minutesLeft} min.`,
     });
@@ -78,7 +91,14 @@ router.post("/login", loginRateLimit, async (req, res) => {
         lockedUntil: locked ? new Date(Date.now() + LOCKOUT_MINUTES * 60 * 1000) : null,
       },
     });
+    await logActivity({ employeeId: employee.id, action: "LOGIN_FAILED", entityType: "Auth" });
     if (locked) {
+      await logActivity({
+        employeeId: employee.id,
+        action: "ACCOUNT_LOCKED",
+        entityType: "Auth",
+        details: `Verrouillé après ${MAX_FAILED_ATTEMPTS} échecs`,
+      });
       return res.status(423).json({
         error: `Compte bloqué après ${MAX_FAILED_ATTEMPTS} échecs. Réessayez dans ${LOCKOUT_MINUTES} min.`,
       });
@@ -90,6 +110,7 @@ router.post("/login", loginRateLimit, async (req, res) => {
     where: { id: employee.id },
     data: { failedLoginAttempts: 0, lockedUntil: null },
   });
+  await logActivity({ employeeId: employee.id, action: "LOGIN_SUCCESS", entityType: "Auth" });
 
   // Opportunistic cleanup: there's no scheduler in this app, so prune
   // sessions that have already outlived their token's own lifetime whenever
@@ -119,6 +140,7 @@ router.post("/logout", authenticate, async (req, res) => {
   if (req.sessionId) {
     await prisma.session.delete({ where: { id: req.sessionId } }).catch(() => undefined);
   }
+  await logActivity({ employeeId: req.auth!.id, action: "LOGOUT", entityType: "Auth" });
   res.clearCookie(SESSION_COOKIE, { path: "/" });
   res.status(204).send();
 });

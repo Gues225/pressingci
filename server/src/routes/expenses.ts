@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../prisma";
 import { authenticate, authorize } from "../middleware/auth";
 import { toCsv } from "../csv";
+import { logActivity } from "../activityLog";
 
 const router = Router();
 router.use(authenticate);
@@ -86,6 +87,13 @@ router.post("/", authorize("ADMIN", "GERANT"), async (req, res) => {
     },
     include: { employee: true },
   });
+  await logActivity({
+    employeeId: req.auth!.id,
+    action: "EXPENSE_CREATED",
+    entityType: "Expense",
+    entityId: expense.id,
+    details: `${expense.label}: ${expense.amount} F`,
+  });
   res.status(201).json(expense);
 });
 
@@ -98,11 +106,25 @@ router.put("/:id", authorize("ADMIN", "GERANT"), async (req, res) => {
     data: { ...rest, date: date ? new Date(date) : undefined },
     include: { employee: true },
   });
+  await logActivity({
+    employeeId: req.auth!.id,
+    action: "EXPENSE_UPDATED",
+    entityType: "Expense",
+    entityId: expense.id,
+    details: `${expense.label}: ${expense.amount} F`,
+  });
   res.json(expense);
 });
 
 router.delete("/:id", authorize("ADMIN", "GERANT"), async (req, res) => {
-  await prisma.expense.delete({ where: { id: req.params.id } });
+  const expense = await prisma.expense.delete({ where: { id: req.params.id } });
+  await logActivity({
+    employeeId: req.auth!.id,
+    action: "EXPENSE_DELETED",
+    entityType: "Expense",
+    entityId: expense.id,
+    details: `${expense.label}: ${expense.amount} F`,
+  });
   res.status(204).send();
 });
 

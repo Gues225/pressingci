@@ -38,6 +38,7 @@ export default function Layout() {
             <NavLink to="/export">Export</NavLink>
           )}
           {employee.role === "ADMIN" && <NavLink to="/employes">Employés</NavLink>}
+          {employee.role === "ADMIN" && <NavLink to="/journal">Journal</NavLink>}
         </nav>
         <div className="user-box">
           <div>{employee.name}</div>

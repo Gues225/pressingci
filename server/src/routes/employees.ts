@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "../prisma";
 import { authenticate, authorize } from "../middleware/auth";
+import { logActivity } from "../activityLog";
 
 const router = Router();
 router.use(authenticate, authorize("ADMIN"));
@@ -31,6 +32,13 @@ router.post("/", async (req, res) => {
     data: { name, email, role, passwordHash },
     select: { id: true, name: true, email: true, role: true, active: true },
   });
+  await logActivity({
+    employeeId: req.auth!.id,
+    action: "EMPLOYEE_CREATED",
+    entityType: "Employee",
+    entityId: employee.id,
+    details: `${employee.name} (${employee.role})`,
+  });
   res.status(201).json(employee);
 });
 
@@ -43,13 +51,20 @@ router.put("/:id/password", async (req, res) => {
   // A password reset means "whoever is currently logged in as this
   // employee shouldn't be assumed to still be them" — revoke every active
   // session so all devices are forced back to the login screen.
-  await prisma.$transaction([
+  const [target] = await prisma.$transaction([
     prisma.employee.update({
       where: { id: req.params.id },
       data: { passwordHash, failedLoginAttempts: 0, lockedUntil: null },
     }),
     prisma.session.deleteMany({ where: { employeeId: req.params.id } }),
   ]);
+  await logActivity({
+    employeeId: req.auth!.id,
+    action: "EMPLOYEE_PASSWORD_RESET",
+    entityType: "Employee",
+    entityId: target.id,
+    details: target.name,
+  });
   res.status(204).send();
 });
 
@@ -67,6 +82,13 @@ router.put("/:id/active", async (req, res) => {
     // the very next request rather than relying on that fallback alone.
     ...(active ? [] : [prisma.session.deleteMany({ where: { employeeId: req.params.id } })]),
   ]);
+  await logActivity({
+    employeeId: req.auth!.id,
+    action: active ? "EMPLOYEE_ACTIVATED" : "EMPLOYEE_DEACTIVATED",
+    entityType: "Employee",
+    entityId: employee.id,
+    details: employee.name,
+  });
   res.json(employee);
 });
 

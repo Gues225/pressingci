@@ -32,6 +32,24 @@ model Employee {
   stockMovements StockMovement[]
   expenses       Expense[]
   sessions       Session[]
+  activityLogs   ActivityLog[]
+}
+
+// Generic audit trail for everything EXCEPT stock, which already has its
+// own dedicated, more detailed log (StockMovement) — don't double-log stock
+// changes here too. entityId is a plain string, not a real foreign key: it
+// points at whichever table `entityType` names, so it can't cascade and is
+// left dangling (intentionally) if that row is later deleted — the log
+// entry is a historical record, not a live reference.
+model ActivityLog {
+  id         String   @id @default(cuid())
+  employee   Employee? @relation(fields: [employeeId], references: [id])
+  employeeId String?
+  action     String
+  entityType String
+  entityId   String?
+  details    String?
+  createdAt  DateTime @default(now())
 }
 
 // One row per issued login; deleting a row immediately revokes that JWT

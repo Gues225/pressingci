@@ -3,6 +3,7 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
 import { authenticate } from "../middleware/auth";
+import { logActivity } from "../activityLog";
 
 const router = Router();
 router.use(authenticate);
@@ -67,6 +68,13 @@ router.post("/", async (req, res) => {
   const parsed = clientSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
   const client = await prisma.client.create({ data: parsed.data });
+  await logActivity({
+    employeeId: req.auth!.id,
+    action: "CLIENT_CREATED",
+    entityType: "Client",
+    entityId: client.id,
+    details: client.name,
+  });
   res.status(201).json(client);
 });
 
@@ -74,12 +82,26 @@ router.put("/:id", async (req, res) => {
   const parsed = clientSchema.partial().safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
   const client = await prisma.client.update({ where: { id: req.params.id }, data: parsed.data });
+  await logActivity({
+    employeeId: req.auth!.id,
+    action: "CLIENT_UPDATED",
+    entityType: "Client",
+    entityId: client.id,
+    details: client.name,
+  });
   res.json(client);
 });
 
 router.delete("/:id", async (req, res) => {
   try {
-    await prisma.client.delete({ where: { id: req.params.id } });
+    const client = await prisma.client.delete({ where: { id: req.params.id } });
+    await logActivity({
+      employeeId: req.auth!.id,
+      action: "CLIENT_DELETED",
+      entityType: "Client",
+      entityId: client.id,
+      details: client.name,
+    });
     res.status(204).send();
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2003") {

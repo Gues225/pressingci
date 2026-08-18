@@ -11,6 +11,7 @@ beforeEach(async () => {
   await prisma.stockItem.deleteMany();
   await prisma.expense.deleteMany();
   await prisma.session.deleteMany();
+  await prisma.activityLog.deleteMany();
   await prisma.employee.deleteMany();
 });
 

@@ -131,3 +131,59 @@ export const ROLE_LABELS: Record<Role, string> = {
   GERANT: "Gérant",
   CAISSIER: "Caissier",
 };
+
+export interface ActivityLog {
+  id: string;
+  employee: { id: string; name: string } | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  details: string | null;
+  createdAt: string;
+}
+
+export const ACTIVITY_ENTITY_TYPES = [
+  "Auth",
+  "Client",
+  "Article",
+  "Order",
+  "Payment",
+  "Employee",
+  "Expense",
+] as const;
+
+export const ACTIVITY_ENTITY_LABELS: Record<string, string> = {
+  Auth: "Connexion",
+  Client: "Client",
+  Article: "Article",
+  Order: "Commande",
+  Payment: "Paiement",
+  Employee: "Employé",
+  Expense: "Dépense",
+};
+
+export const ACTIVITY_ACTION_LABELS: Record<string, string> = {
+  LOGIN_SUCCESS: "Connexion réussie",
+  LOGIN_FAILED: "Échec de connexion",
+  LOGIN_BLOCKED: "Connexion refusée (compte verrouillé)",
+  ACCOUNT_LOCKED: "Compte verrouillé",
+  LOGOUT: "Déconnexion",
+  CLIENT_CREATED: "Client créé",
+  CLIENT_UPDATED: "Client modifié",
+  CLIENT_DELETED: "Client supprimé",
+  ARTICLE_CREATED: "Article créé",
+  ARTICLE_UPDATED: "Article modifié",
+  ARTICLE_REACTIVATED: "Article réactivé",
+  ARTICLE_DEACTIVATED: "Article désactivé",
+  ORDER_CREATED: "Commande créée",
+  ORDER_UPDATED: "Commande modifiée",
+  ORDER_STATUS_CHANGED: "Statut de commande changé",
+  PAYMENT_RECORDED: "Paiement enregistré",
+  EMPLOYEE_CREATED: "Employé créé",
+  EMPLOYEE_PASSWORD_RESET: "Mot de passe réinitialisé",
+  EMPLOYEE_ACTIVATED: "Employé activé",
+  EMPLOYEE_DEACTIVATED: "Employé désactivé",
+  EXPENSE_CREATED: "Dépense créée",
+  EXPENSE_UPDATED: "Dépense modifiée",
+  EXPENSE_DELETED: "Dépense supprimée",
+};

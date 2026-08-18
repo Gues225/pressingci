@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../prisma";
 import { authenticate, authorize } from "../middleware/auth";
 import { toCsv } from "../csv";
+import { logActivity } from "../activityLog";
 
 const router = Router();
 router.use(authenticate);
@@ -16,7 +17,14 @@ const paymentSchema = z.object({
 router.post("/", async (req, res) => {
   const parsed = paymentSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-  const payment = await prisma.payment.create({ data: parsed.data });
+  const payment = await prisma.payment.create({ data: parsed.data, include: { order: true } });
+  await logActivity({
+    employeeId: req.auth!.id,
+    action: "PAYMENT_RECORDED",
+    entityType: "Payment",
+    entityId: payment.id,
+    details: `${payment.order.reference}: ${payment.amount} F (${payment.method})`,
+  });
   res.status(201).json(payment);
 });
 

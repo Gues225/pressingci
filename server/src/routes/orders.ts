@@ -4,6 +4,7 @@ import PDFDocument from "pdfkit";
 import { prisma } from "../prisma";
 import { authenticate, authorize } from "../middleware/auth";
 import { toCsv } from "../csv";
+import { logActivity } from "../activityLog";
 
 const router = Router();
 router.use(authenticate);
@@ -164,6 +165,13 @@ router.post("/", async (req, res) => {
     },
     include: { client: true, items: { include: { article: true } } },
   });
+  await logActivity({
+    employeeId: req.auth!.id,
+    action: "ORDER_CREATED",
+    entityType: "Order",
+    entityId: order.id,
+    details: order.reference,
+  });
 
   res.status(201).json(order);
 });
@@ -201,6 +209,13 @@ router.put("/:id", async (req, res) => {
       },
     },
     include: { client: true, employee: true, items: { include: { article: true } }, payments: true },
+  });
+  await logActivity({
+    employeeId: req.auth!.id,
+    action: "ORDER_UPDATED",
+    entityType: "Order",
+    entityId: order.id,
+    details: order.reference,
   });
 
   res.json(order);
@@ -335,9 +350,19 @@ router.get("/:id/ticket", async (req, res) => {
 router.patch("/:id/status", async (req, res) => {
   const parsed = statusSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  const existing = await prisma.order.findUnique({ where: { id: req.params.id } });
+  if (!existing) return res.status(404).json({ error: "Commande introuvable" });
+
   const order = await prisma.order.update({
     where: { id: req.params.id },
     data: { status: parsed.data.status },
+  });
+  await logActivity({
+    employeeId: req.auth!.id,
+    action: "ORDER_STATUS_CHANGED",
+    entityType: "Order",
+    entityId: order.id,
+    details: `${order.reference}: ${existing.status} → ${order.status}`,
   });
   res.json(order);
 });
