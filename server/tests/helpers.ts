@@ -16,12 +16,14 @@ export async function createEmployee(role: Role = "ADMIN", password = "password1
       role,
     },
   });
-  const token = jwt.sign(
-    { id: employee.id, role: employee.role, name: employee.name },
-    process.env.JWT_SECRET as string,
-    { expiresIn: "1h" }
-  );
-  return { employee, token, password };
+  // Mints a token the same way /auth/login would (backed by a real Session
+  // row), without the overhead of a real login round-trip for every test
+  // that just needs an authenticated client.
+  const session = await prisma.session.create({ data: { employeeId: employee.id } });
+  const token = jwt.sign({ sessionId: session.id }, process.env.JWT_SECRET as string, {
+    expiresIn: "1h",
+  });
+  return { employee, session, token, password };
 }
 
 export async function createClient(overrides: Partial<{ name: string; phone: string }> = {}) {

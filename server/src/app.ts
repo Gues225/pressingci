@@ -1,5 +1,6 @@
 import express from "express";
 import cors from "cors";
+import cookieParser from "cookie-parser";
 import authRouter from "./routes/auth";
 import clientsRouter from "./routes/clients";
 import articlesRouter from "./routes/articles";
@@ -13,6 +14,7 @@ import expensesRouter from "./routes/expenses";
 export const app = express();
 app.use(cors());
 app.use(express.json());
+app.use(cookieParser());
 
 app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
 

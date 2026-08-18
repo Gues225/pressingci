@@ -12,6 +12,7 @@ export default defineConfig({
       DATABASE_URL: `file:${TEST_DB_PATH}`,
       JWT_SECRET: "test-secret",
       PORT: "4001",
+      NODE_ENV: "test",
     },
   },
 });

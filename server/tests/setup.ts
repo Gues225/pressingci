@@ -10,6 +10,7 @@ beforeEach(async () => {
   await prisma.stockMovement.deleteMany();
   await prisma.stockItem.deleteMany();
   await prisma.expense.deleteMany();
+  await prisma.session.deleteMany();
   await prisma.employee.deleteMany();
 });
 

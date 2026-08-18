@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { api, ApiError, setToken } from "../src/api";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { api, ApiError } from "../src/api";
 
 function mockFetchOnce(status: number, body: unknown) {
   vi.stubGlobal(
@@ -13,10 +13,6 @@ function mockFetchOnce(status: number, body: unknown) {
 }
 
 describe("api()", () => {
-  beforeEach(() => {
-    setToken(null);
-  });
-
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -56,12 +52,22 @@ describe("api()", () => {
     await expect(api("/whatever")).rejects.toThrow("Erreur 500");
   });
 
-  it("attaches the stored bearer token to the request", async () => {
-    setToken("my-token");
+  it("sends the request with same-origin credentials so the session cookie is attached", async () => {
     mockFetchOnce(200, {});
     await api("/whatever");
     const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
-    const headers = fetchMock.mock.calls[0][1].headers;
-    expect(headers.Authorization).toBe("Bearer my-token");
+    expect(fetchMock.mock.calls[0][1].credentials).toBe("same-origin");
+  });
+
+  it("dispatches an auth:unauthorized event on a 401 response", async () => {
+    mockFetchOnce(401, { error: "Authentification requise" });
+    const handler = vi.fn();
+    window.addEventListener("auth:unauthorized", handler);
+    try {
+      await api("/whatever").catch(() => undefined);
+      expect(handler).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("auth:unauthorized", handler);
+    }
   });
 });

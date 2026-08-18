@@ -3,8 +3,9 @@ import { useAuth } from "../auth/AuthContext";
 import { ROLE_LABELS } from "../types";
 
 export default function Layout() {
-  const { employee, logout } = useAuth();
+  const { employee, logout, initializing } = useAuth();
 
+  if (initializing) return null;
   if (!employee) return <Navigate to="/login" replace />;
 
   return (

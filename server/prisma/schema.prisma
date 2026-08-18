@@ -18,17 +18,31 @@ datasource db {
 //                             Transport | Maintenance | Autre (optional)
 
 model Employee {
-  id           String   @id @default(cuid())
-  name         String
-  email        String   @unique
-  passwordHash String
-  role         String   @default("CAISSIER")
-  active       Boolean  @default(true)
-  createdAt    DateTime @default(now())
+  id                  String    @id @default(cuid())
+  name                String
+  email               String    @unique
+  passwordHash        String
+  role                String    @default("CAISSIER")
+  active              Boolean   @default(true)
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
+  createdAt           DateTime  @default(now())
 
   orders         Order[]
   stockMovements StockMovement[]
   expenses       Expense[]
+  sessions       Session[]
+}
+
+// One row per issued login; deleting a row immediately revokes that JWT
+// (see authenticate() in middleware/auth.ts), which is how logout, employee
+// deactivation, and password reset all force a real re-login instead of
+// just clearing client-side state.
+model Session {
+  id         String   @id @default(cuid())
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employeeId String
+  createdAt  DateTime @default(now())
 }
 
 model Client {

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { api, setToken, getToken } from "../api";
+import { api } from "../api";
 import type { Employee } from "../types";
 
 interface AuthContextValue {
@@ -8,30 +8,36 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
   loading: boolean;
+  initializing: boolean;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-const EMPLOYEE_KEY = "pressing_employee";
 const IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 const ACTIVITY_EVENTS = ["mousemove", "mousedown", "keydown", "wheel", "touchstart", "scroll"] as const;
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [employee, setEmployee] = useState<Employee | null>(() => {
-    const raw = localStorage.getItem(EMPLOYEE_KEY);
-    return raw ? (JSON.parse(raw) as Employee) : null;
-  });
+  const [employee, setEmployee] = useState<Employee | null>(null);
   const [loading, setLoading] = useState(false);
+  const [initializing, setInitializing] = useState(true);
+
+  // The session lives in an httpOnly cookie this code can't read directly,
+  // so on mount we ask the server who (if anyone) it belongs to, rather than
+  // trusting any client-side cache of "am I logged in".
+  useEffect(() => {
+    api<Employee>("/auth/me")
+      .then(setEmployee)
+      .catch(() => setEmployee(null))
+      .finally(() => setInitializing(false));
+  }, []);
 
   async function login(email: string, password: string) {
     setLoading(true);
     try {
-      const data = await api<{ token: string; employee: Employee }>("/auth/login", {
+      const data = await api<{ employee: Employee }>("/auth/login", {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
-      setToken(data.token);
-      localStorage.setItem(EMPLOYEE_KEY, JSON.stringify(data.employee));
       setEmployee(data.employee);
     } finally {
       setLoading(false);
@@ -39,10 +45,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   function logout() {
-    setToken(null);
-    localStorage.removeItem(EMPLOYEE_KEY);
     setEmployee(null);
+    api("/auth/logout", { method: "POST" }).catch(() => undefined);
   }
+
+  useEffect(() => {
+    function handleUnauthorized() {
+      setEmployee(null);
+    }
+    window.addEventListener("auth:unauthorized", handleUnauthorized);
+    return () => window.removeEventListener("auth:unauthorized", handleUnauthorized);
+  }, []);
 
   useEffect(() => {
     if (!employee) return;
@@ -65,7 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [employee]);
 
   return (
-    <AuthContext.Provider value={{ employee, login, logout, loading }}>
+    <AuthContext.Provider value={{ employee, login, logout, loading, initializing }}>
       {children}
     </AuthContext.Provider>
   );
@@ -77,6 +90,3 @@ export function useAuth() {
   return ctx;
 }
 
-export function isAuthenticated() {
-  return Boolean(getToken());
-}

@@ -40,17 +40,33 @@ router.put("/:id/password", async (req, res) => {
   const parsed = passwordSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
   const passwordHash = await bcrypt.hash(parsed.data.password, 10);
-  await prisma.employee.update({ where: { id: req.params.id }, data: { passwordHash } });
+  // A password reset means "whoever is currently logged in as this
+  // employee shouldn't be assumed to still be them" — revoke every active
+  // session so all devices are forced back to the login screen.
+  await prisma.$transaction([
+    prisma.employee.update({
+      where: { id: req.params.id },
+      data: { passwordHash, failedLoginAttempts: 0, lockedUntil: null },
+    }),
+    prisma.session.deleteMany({ where: { employeeId: req.params.id } }),
+  ]);
   res.status(204).send();
 });
 
 router.put("/:id/active", async (req, res) => {
   const active = Boolean(req.body?.active);
-  const employee = await prisma.employee.update({
-    where: { id: req.params.id },
-    data: { active },
-    select: { id: true, name: true, email: true, role: true, active: true },
-  });
+  const [employee] = await prisma.$transaction([
+    prisma.employee.update({
+      where: { id: req.params.id },
+      data: { active },
+      select: { id: true, name: true, email: true, role: true, active: true },
+    }),
+    // Deactivating takes effect immediately, not after the token's 12h
+    // lifetime — the authenticate middleware would still catch this via
+    // employee.active, but dropping the session here means it's caught on
+    // the very next request rather than relying on that fallback alone.
+    ...(active ? [] : [prisma.session.deleteMany({ where: { employeeId: req.params.id } })]),
+  ]);
   res.json(employee);
 });
 

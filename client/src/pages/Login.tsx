@@ -2,13 +2,15 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
+import { ApiError } from "../api";
 
 export default function Login() {
-  const { login, employee, loading } = useAuth();
+  const { login, employee, loading, initializing } = useAuth();
   const [email, setEmail] = useState("admin@pressing.local");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+  if (initializing) return null;
   if (employee) return <Navigate to="/" replace />;
 
   async function handleSubmit(e: FormEvent) {
@@ -16,8 +18,8 @@ export default function Login() {
     setError(null);
     try {
       await login(email, password);
-    } catch {
-      setError("Email ou mot de passe incorrect");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Email ou mot de passe incorrect");
     }
   }
 
