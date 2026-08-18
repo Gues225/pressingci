@@ -1,0 +1,37 @@
+Pressing - Raccourci de lancement local
+========================================
+
+Ce dossier permet de lancer l'application Pressing en un clic sur CET
+ordinateur, sans avoir besoin d'ouvrir un terminal ou plusieurs fenêtres.
+
+INSTALLATION (une seule fois)
+------------------------------
+1. Ce dossier "launcher" doit rester à côté des dossiers "client" et
+   "server" du projet (donc à l'intérieur du dossier du projet
+   C:\Users\HP\Documents\claudecode).
+2. Double-cliquez sur "Lancer-Pressing.bat".
+3. La première fois, cela peut prendre quelques minutes : installation des
+   dépendances et construction de l'application si ce n'est pas déjà fait.
+4. Un raccourci "Pressing" avec l'icône bleue est créé automatiquement sur
+   votre Bureau. Le navigateur s'ouvre ensuite tout seul sur l'application.
+
+UTILISATION AU QUOTIDIEN
+--------------------------
+Double-cliquez simplement sur le raccourci "Pressing" sur le Bureau.
+Une petite fenêtre "Pressing - Serveur" s'ouvre en arrière-plan (à ne pas
+fermer tant que vous utilisez l'application) et le navigateur s'ouvre sur
+http://localhost:4000.
+
+Pour arrêter l'application, fermez la fenêtre "Pressing - Serveur".
+
+CONNEXION
+---------
+Compte par défaut : admin@pressing.local / admin123
+(à changer dès que possible dans Employés → réinitialiser le mot de passe)
+
+REMARQUE
+--------
+Cette version fonctionne uniquement sur cet ordinateur (pas depuis
+Internet). Pour vous connecter "de n'importe où", il faudra héberger
+l'application en ligne avec un nom de domaine — voir la section
+"Déploiement" du fichier README.md du projet.
