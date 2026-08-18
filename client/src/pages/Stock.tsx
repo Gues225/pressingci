@@ -3,6 +3,8 @@ import type { FormEvent } from "react";
 import { api } from "../api";
 import type { StockItem, StockMovement, StockMovementType } from "../types";
 import { useAuth } from "../auth/AuthContext";
+import { useToast } from "../components/ToastContext";
+import { useSortableData } from "../useSortableData";
 
 interface StockDraft {
   name: string;
@@ -16,9 +18,11 @@ function isLowStock(item: StockItem) {
 
 export default function Stock() {
   const { employee } = useAuth();
+  const { showToast } = useToast();
   const canManage = employee?.role === "ADMIN" || employee?.role === "GERANT";
   const [items, setItems] = useState<StockItem[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const { sorted, toggleSort, sortIndicator } = useSortableData(items);
 
   const [name, setName] = useState("");
   const [unit, setUnit] = useState("");
@@ -54,6 +58,7 @@ export default function Stock() {
       setUnit("");
       setMinThreshold("0");
       load();
+      showToast("Article de stock ajouté");
     } catch {
       setError("Impossible de créer cet article de stock");
     }
@@ -65,16 +70,21 @@ export default function Stock() {
   }
 
   async function saveEdit(id: string) {
-    await api(`/stock/${id}`, {
-      method: "PUT",
-      body: JSON.stringify({
-        name: draft.name,
-        unit: draft.unit,
-        minThreshold: Number(draft.minThreshold),
-      }),
-    });
-    setEditingId(null);
-    load();
+    try {
+      await api(`/stock/${id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          name: draft.name,
+          unit: draft.unit,
+          minThreshold: Number(draft.minThreshold),
+        }),
+      });
+      setEditingId(null);
+      load();
+      showToast("Article de stock modifié");
+    } catch {
+      showToast("Impossible d'enregistrer les modifications", "error");
+    }
   }
 
   function openMovement(item: StockItem) {
@@ -100,6 +110,7 @@ export default function Stock() {
       });
       setMovementItem(null);
       load();
+      showToast("Mouvement de stock enregistré");
     } catch {
       setMovementError("Mouvement impossible (stock insuffisant ou quantité invalide)");
     }
@@ -138,15 +149,21 @@ export default function Stock() {
       <table>
         <thead>
           <tr>
-            <th>Nom</th>
-            <th>Quantité</th>
+            <th className="sortable" onClick={() => toggleSort("name")}>
+              Nom <span className="sort-arrow">{sortIndicator("name")}</span>
+            </th>
+            <th className="sortable" onClick={() => toggleSort("quantity")}>
+              Quantité <span className="sort-arrow">{sortIndicator("quantity")}</span>
+            </th>
             <th>Unité</th>
-            <th>Seuil d'alerte</th>
+            <th className="sortable" onClick={() => toggleSort("minThreshold")}>
+              Seuil d'alerte <span className="sort-arrow">{sortIndicator("minThreshold")}</span>
+            </th>
             <th>Actions</th>
           </tr>
         </thead>
         <tbody>
-          {items.map((item) =>
+          {sorted.map((item) =>
             editingId === item.id ? (
               <tr key={item.id}>
                 <td>

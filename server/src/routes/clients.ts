@@ -14,14 +14,38 @@ const clientSchema = z.object({
   address: z.string().optional(),
 });
 
+const SORTABLE_FIELDS = ["name", "phone", "createdAt"] as const;
+
+// GET /clients is used two ways: dropdowns elsewhere in the app (e.g. the
+// order-creation form) need the *full* client list and call this with no
+// `page`, getting back a plain array exactly as before; the Clients list
+// page passes `page` and gets back { items, total, page, pageSize } instead.
+// This dual shape avoids paginating callers that need every client to
+// populate a <select>.
 router.get("/", async (req, res) => {
   const search = typeof req.query.search === "string" ? req.query.search : undefined;
-  const clients = await prisma.client.findMany({
-    where: search
-      ? { OR: [{ name: { contains: search } }, { phone: { contains: search } }] }
-      : undefined,
-    orderBy: { createdAt: "desc" },
-  });
+  const sortByParam = typeof req.query.sortBy === "string" ? req.query.sortBy : "createdAt";
+  const sortBy = (SORTABLE_FIELDS as readonly string[]).includes(sortByParam)
+    ? (sortByParam as (typeof SORTABLE_FIELDS)[number])
+    : "createdAt";
+  const sortDir = req.query.sortDir === "asc" ? "asc" : "desc";
+
+  const where = search
+    ? { OR: [{ name: { contains: search } }, { phone: { contains: search } }] }
+    : undefined;
+  const orderBy = { [sortBy]: sortDir };
+
+  const page = req.query.page ? Number(req.query.page) : undefined;
+  if (page && page > 0) {
+    const pageSize = req.query.pageSize ? Math.min(Number(req.query.pageSize), 100) : 20;
+    const [items, total] = await Promise.all([
+      prisma.client.findMany({ where, orderBy, skip: (page - 1) * pageSize, take: pageSize }),
+      prisma.client.count({ where }),
+    ]);
+    return res.json({ items, total, page, pageSize });
+  }
+
+  const clients = await prisma.client.findMany({ where, orderBy });
   res.json(clients);
 });
 

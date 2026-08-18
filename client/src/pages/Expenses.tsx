@@ -4,6 +4,8 @@ import { api } from "../api";
 import type { Expense, ExpenseCategory } from "../types";
 import { EXPENSE_CATEGORIES } from "../types";
 import { useAuth } from "../auth/AuthContext";
+import { useToast } from "../components/ToastContext";
+import { useSortableData } from "../useSortableData";
 
 interface ExpenseDraft {
   label: string;
@@ -25,9 +27,11 @@ function todayInputValue() {
 
 export default function Expenses() {
   const { employee } = useAuth();
+  const { showToast } = useToast();
   const canManage = employee?.role === "ADMIN" || employee?.role === "GERANT";
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const { sorted, toggleSort, sortIndicator } = useSortableData(expenses, "date");
 
   const [categoryFilter, setCategoryFilter] = useState<ExpenseCategory | "">("");
   const [from, setFrom] = useState(todayInputValue());
@@ -81,6 +85,7 @@ export default function Expenses() {
       setDate(todayInputValue());
       setNote("");
       load();
+      showToast("Dépense enregistrée");
     } catch {
       setError("Impossible d'enregistrer cette dépense");
     }
@@ -98,24 +103,34 @@ export default function Expenses() {
   }
 
   async function saveEdit(id: string) {
-    await api(`/expenses/${id}`, {
-      method: "PUT",
-      body: JSON.stringify({
-        label: draft.label,
-        category: draft.category || null,
-        amount: Number(draft.amount),
-        date: draft.date ? new Date(draft.date).toISOString() : undefined,
-        note: draft.note || undefined,
-      }),
-    });
-    setEditingId(null);
-    load();
+    try {
+      await api(`/expenses/${id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          label: draft.label,
+          category: draft.category || null,
+          amount: Number(draft.amount),
+          date: draft.date ? new Date(draft.date).toISOString() : undefined,
+          note: draft.note || undefined,
+        }),
+      });
+      setEditingId(null);
+      load();
+      showToast("Dépense modifiée");
+    } catch {
+      showToast("Impossible d'enregistrer les modifications", "error");
+    }
   }
 
   async function handleDelete(expense: Expense) {
     if (!window.confirm(`Supprimer la dépense "${expense.label}" ?`)) return;
-    await api(`/expenses/${expense.id}`, { method: "DELETE" });
-    load();
+    try {
+      await api(`/expenses/${expense.id}`, { method: "DELETE" });
+      load();
+      showToast("Dépense supprimée");
+    } catch {
+      showToast("Suppression impossible", "error");
+    }
   }
 
   return (
@@ -183,16 +198,24 @@ export default function Expenses() {
       <table>
         <thead>
           <tr>
-            <th>Date</th>
-            <th>Libellé</th>
-            <th>Catégorie</th>
-            <th>Montant</th>
+            <th className="sortable" onClick={() => toggleSort("date")}>
+              Date <span className="sort-arrow">{sortIndicator("date")}</span>
+            </th>
+            <th className="sortable" onClick={() => toggleSort("label")}>
+              Libellé <span className="sort-arrow">{sortIndicator("label")}</span>
+            </th>
+            <th className="sortable" onClick={() => toggleSort("category")}>
+              Catégorie <span className="sort-arrow">{sortIndicator("category")}</span>
+            </th>
+            <th className="sortable" onClick={() => toggleSort("amount")}>
+              Montant <span className="sort-arrow">{sortIndicator("amount")}</span>
+            </th>
             <th>Employé</th>
             {canManage && <th>Actions</th>}
           </tr>
         </thead>
         <tbody>
-          {expenses.map((expense) =>
+          {sorted.map((expense) =>
             editingId === expense.id ? (
               <tr key={expense.id}>
                 <td>

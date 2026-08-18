@@ -41,25 +41,51 @@ async function nextReference() {
   return `CMD-${year}-${String(count + 1).padStart(4, "0")}`;
 }
 
+const ORDER_SORTABLE_FIELDS = ["createdAt", "reference", "status", "dueDate"] as const;
+
+// Same dual-shape convention as GET /clients: no `page` -> plain array
+// (nothing currently relies on this, but keeping the contract consistent
+// avoids surprises for future callers), `page` present -> paginated object.
 router.get("/", async (req, res) => {
   const status = typeof req.query.status === "string" ? req.query.status : undefined;
   const search = typeof req.query.search === "string" ? req.query.search.trim() : undefined;
-  const orders = await prisma.order.findMany({
-    where: {
-      status: status || undefined,
-      ...(search
-        ? {
-            OR: [
-              { reference: { contains: search } },
-              { client: { name: { contains: search } } },
-              { client: { phone: { contains: search } } },
-            ],
-          }
-        : {}),
-    },
-    include: { client: true, employee: true, items: { include: { article: true } }, payments: true },
-    orderBy: { createdAt: "desc" },
-  });
+  const sortByParam = typeof req.query.sortBy === "string" ? req.query.sortBy : "createdAt";
+  const sortBy = (ORDER_SORTABLE_FIELDS as readonly string[]).includes(sortByParam)
+    ? (sortByParam as (typeof ORDER_SORTABLE_FIELDS)[number])
+    : "createdAt";
+  const sortDir = req.query.sortDir === "asc" ? "asc" : "desc";
+
+  const where = {
+    status: status || undefined,
+    ...(search
+      ? {
+          OR: [
+            { reference: { contains: search } },
+            { client: { name: { contains: search } } },
+            { client: { phone: { contains: search } } },
+          ],
+        }
+      : {}),
+  };
+  const orderBy = { [sortBy]: sortDir };
+  const include = {
+    client: true,
+    employee: true,
+    items: { include: { article: true } },
+    payments: true,
+  } as const;
+
+  const page = req.query.page ? Number(req.query.page) : undefined;
+  if (page && page > 0) {
+    const pageSize = req.query.pageSize ? Math.min(Number(req.query.pageSize), 100) : 20;
+    const [items, total] = await Promise.all([
+      prisma.order.findMany({ where, include, orderBy, skip: (page - 1) * pageSize, take: pageSize }),
+      prisma.order.count({ where }),
+    ]);
+    return res.json({ items, total, page, pageSize });
+  }
+
+  const orders = await prisma.order.findMany({ where, include, orderBy });
   res.json(orders);
 });
 

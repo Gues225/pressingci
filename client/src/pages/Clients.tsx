@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import type { FormEvent, MouseEvent } from "react";
 import { api, ApiError } from "../api";
-import type { Client, Order } from "../types";
+import type { Client, Order, PaginatedResult } from "../types";
 import { STATUS_LABELS } from "../types";
+import { useToast } from "../components/ToastContext";
+import Pagination from "../components/Pagination";
 
 type ClientWithOrders = Client & { orders: Order[] };
 
@@ -15,8 +17,16 @@ interface ClientDraft {
 
 const emptyDraft: ClientDraft = { name: "", phone: "", email: "", address: "" };
 
+type SortField = "name" | "phone" | "createdAt";
+
 export default function Clients() {
-  const [clients, setClients] = useState<Client[]>([]);
+  const { showToast } = useToast();
+  const [result, setResult] = useState<PaginatedResult<Client> | null>(null);
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [sortBy, setSortBy] = useState<SortField>("createdAt");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -29,10 +39,32 @@ export default function Clients() {
   const [editError, setEditError] = useState<string | null>(null);
 
   function load() {
-    api<Client[]>("/clients").then(setClients);
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: "15",
+      sortBy,
+      sortDir,
+    });
+    if (search) params.set("search", search);
+    api<PaginatedResult<Client>>(`/clients?${params}`).then(setResult);
   }
 
-  useEffect(load, []);
+  useEffect(load, [page, sortBy, sortDir, search]);
+
+  function toggleSort(field: SortField) {
+    if (sortBy === field) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortBy(field);
+      setSortDir("asc");
+    }
+    setPage(1);
+  }
+
+  function sortIndicator(field: SortField) {
+    if (sortBy !== field) return null;
+    return sortDir === "asc" ? "▲" : "▼";
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -46,6 +78,7 @@ export default function Clients() {
       setPhone("");
       setEmail("");
       load();
+      showToast("Client ajouté");
     } catch {
       setError("Impossible de créer le client (vérifiez les champs)");
     }
@@ -84,6 +117,7 @@ export default function Clients() {
       });
       setEditingClient(null);
       load();
+      showToast("Client modifié");
     } catch {
       setEditError("Impossible d'enregistrer les modifications");
     }
@@ -95,8 +129,10 @@ export default function Clients() {
     try {
       await api(`/clients/${client.id}`, { method: "DELETE" });
       load();
+      showToast("Client supprimé");
     } catch (err) {
-      alert(err instanceof ApiError ? err.message : "Suppression impossible");
+      const message = err instanceof ApiError ? err.message : "Suppression impossible";
+      showToast(message, "error");
     }
   }
 
@@ -124,17 +160,33 @@ export default function Clients() {
         <button type="submit">Ajouter</button>
       </form>
       {error && <p className="error">{error}</p>}
+
+      <div className="inline-form">
+        <input
+          placeholder="Rechercher (nom, téléphone)"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
+        />
+      </div>
+
       <table>
         <thead>
           <tr>
-            <th>Nom</th>
-            <th>Téléphone</th>
+            <th className="sortable" onClick={() => toggleSort("name")}>
+              Nom <span className="sort-arrow">{sortIndicator("name")}</span>
+            </th>
+            <th className="sortable" onClick={() => toggleSort("phone")}>
+              Téléphone <span className="sort-arrow">{sortIndicator("phone")}</span>
+            </th>
             <th>Email</th>
             <th>Actions</th>
           </tr>
         </thead>
         <tbody>
-          {clients.map((c) => (
+          {result?.items.map((c) => (
             <tr key={c.id} className="clickable-row" onClick={() => openHistory(c)}>
               <td>{c.name}</td>
               <td>{c.phone}</td>
@@ -149,8 +201,22 @@ export default function Clients() {
               </td>
             </tr>
           ))}
+          {result && result.items.length === 0 && (
+            <tr>
+              <td colSpan={4}>Aucun client trouvé.</td>
+            </tr>
+          )}
         </tbody>
       </table>
+
+      {result && (
+        <Pagination
+          page={result.page}
+          pageSize={result.pageSize}
+          total={result.total}
+          onPageChange={setPage}
+        />
+      )}
 
       {selectedClient && (
         <div className="modal-backdrop" onClick={() => setSelectedClient(null)}>

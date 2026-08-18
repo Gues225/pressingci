@@ -3,6 +3,9 @@ import type { FormEvent } from "react";
 import { api } from "../api";
 import type { Article, ArticleCategory } from "../types";
 import { ARTICLE_CATEGORIES } from "../types";
+import { useToast } from "../components/ToastContext";
+import { useSortableData } from "../useSortableData";
+
 interface ArticleDraft {
   name: string;
   category: ArticleCategory | "";
@@ -10,6 +13,7 @@ interface ArticleDraft {
 }
 
 export default function Articles() {
+  const { showToast } = useToast();
   const [articles, setArticles] = useState<Article[]>([]);
   const [name, setName] = useState("");
   const [category, setCategory] = useState<ArticleCategory | "">("");
@@ -18,6 +22,8 @@ export default function Articles() {
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<ArticleDraft>({ name: "", category: "", price: "" });
+
+  const { sorted, toggleSort, sortIndicator } = useSortableData(articles);
 
   function load() {
     api<Article[]>("/articles").then(setArticles);
@@ -37,6 +43,7 @@ export default function Articles() {
       setCategory("");
       setPrice("");
       load();
+      showToast("Article ajouté");
     } catch {
       setError("Impossible de créer l'article");
     }
@@ -48,25 +55,36 @@ export default function Articles() {
   }
 
   async function saveEdit(id: string) {
-    await api(`/articles/${id}`, {
-      method: "PUT",
-      body: JSON.stringify({
-        name: draft.name,
-        category: draft.category || null,
-        price: Number(draft.price),
-      }),
-    });
-    setEditingId(null);
-    load();
+    try {
+      await api(`/articles/${id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          name: draft.name,
+          category: draft.category || null,
+          price: Number(draft.price),
+        }),
+      });
+      setEditingId(null);
+      load();
+      showToast("Article modifié");
+    } catch {
+      showToast("Impossible d'enregistrer les modifications", "error");
+    }
   }
 
   async function toggleActive(article: Article) {
-    if (article.active) {
-      await api(`/articles/${article.id}`, { method: "DELETE" });
-    } else {
-      await api(`/articles/${article.id}`, { method: "PUT", body: JSON.stringify({ active: true }) });
+    try {
+      if (article.active) {
+        await api(`/articles/${article.id}`, { method: "DELETE" });
+        showToast("Article désactivé");
+      } else {
+        await api(`/articles/${article.id}`, { method: "PUT", body: JSON.stringify({ active: true }) });
+        showToast("Article réactivé");
+      }
+      load();
+    } catch {
+      showToast("Action impossible", "error");
     }
-    load();
   }
 
   return (
@@ -97,15 +115,21 @@ export default function Articles() {
       <table>
         <thead>
           <tr>
-            <th>Nom</th>
-            <th>Catégorie</th>
-            <th>Prix</th>
+            <th className="sortable" onClick={() => toggleSort("name")}>
+              Nom <span className="sort-arrow">{sortIndicator("name")}</span>
+            </th>
+            <th className="sortable" onClick={() => toggleSort("category")}>
+              Catégorie <span className="sort-arrow">{sortIndicator("category")}</span>
+            </th>
+            <th className="sortable" onClick={() => toggleSort("price")}>
+              Prix <span className="sort-arrow">{sortIndicator("price")}</span>
+            </th>
             <th>Statut</th>
             <th>Actions</th>
           </tr>
         </thead>
         <tbody>
-          {articles.map((a) =>
+          {sorted.map((a) =>
             editingId === a.id ? (
               <tr key={a.id}>
                 <td>

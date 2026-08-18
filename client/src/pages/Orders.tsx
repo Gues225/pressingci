@@ -1,13 +1,17 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { api, downloadFile } from "../api";
-import type { Article, Client, Order, OrderStatus, PaymentMethod } from "../types";
+import type { Article, Client, Order, OrderStatus, PaginatedResult, PaymentMethod } from "../types";
 import { STATUS_LABELS } from "../types";
+import { useToast } from "../components/ToastContext";
+import Pagination from "../components/Pagination";
 
 interface DraftItem {
   articleId: string;
   quantity: number;
 }
+
+type SortField = "reference" | "status" | "dueDate";
 
 export function isOverdue(order: Order) {
   if (!order.dueDate) return false;
@@ -16,12 +20,16 @@ export function isOverdue(order: Order) {
 }
 
 export default function Orders() {
-  const [orders, setOrders] = useState<Order[]>([]);
+  const { showToast } = useToast();
+  const [result, setResult] = useState<PaginatedResult<Order> | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<OrderStatus | "">("");
+  const [page, setPage] = useState(1);
+  const [sortBy, setSortBy] = useState<SortField>("reference");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
   const [clientId, setClientId] = useState("");
   const [dueDate, setDueDate] = useState("");
@@ -40,19 +48,38 @@ export default function Orders() {
   const activeArticles = articles.filter((a) => a.active);
 
   function load() {
-    const params = new URLSearchParams();
+    const params = new URLSearchParams({
+      page: String(page),
+      pageSize: "15",
+      sortBy,
+      sortDir,
+    });
     if (search) params.set("search", search);
     if (statusFilter) params.set("status", statusFilter);
-    const qs = params.toString();
-    api<Order[]>(`/orders${qs ? `?${qs}` : ""}`).then(setOrders);
+    api<PaginatedResult<Order>>(`/orders?${params}`).then(setResult);
   }
 
-  useEffect(load, [search, statusFilter]);
+  useEffect(load, [search, statusFilter, page, sortBy, sortDir]);
 
   useEffect(() => {
     api<Client[]>("/clients").then(setClients);
     api<Article[]>("/articles").then(setArticles);
   }, []);
+
+  function toggleSort(field: SortField) {
+    if (sortBy === field) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortBy(field);
+      setSortDir("asc");
+    }
+    setPage(1);
+  }
+
+  function sortIndicator(field: SortField) {
+    if (sortBy !== field) return null;
+    return sortDir === "asc" ? "▲" : "▼";
+  }
 
   function updateItem(index: number, patch: Partial<DraftItem>) {
     setItems((prev) => prev.map((it, i) => (i === index ? { ...it, ...patch } : it)));
@@ -87,6 +114,7 @@ export default function Orders() {
       setDueDate("");
       setItems([{ articleId: "", quantity: 1 }]);
       load();
+      showToast("Commande créée");
     } catch {
       setError("Impossible de créer la commande");
     }
@@ -130,33 +158,44 @@ export default function Orders() {
       });
       setEditingOrder(null);
       load();
+      showToast("Commande modifiée");
     } catch {
       setEditError("Impossible d'enregistrer les modifications");
     }
   }
 
   async function updateStatus(order: Order, status: OrderStatus) {
-    await api(`/orders/${order.id}/status`, {
-      method: "PATCH",
-      body: JSON.stringify({ status }),
-    });
-    load();
+    try {
+      await api(`/orders/${order.id}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      });
+      load();
+      showToast(`Statut mis à jour : ${STATUS_LABELS[status]}`);
+    } catch {
+      showToast("Impossible de changer le statut", "error");
+    }
   }
 
   async function addPayment(e: FormEvent) {
     e.preventDefault();
     if (!selectedOrder) return;
-    await api("/payments", {
-      method: "POST",
-      body: JSON.stringify({
-        orderId: selectedOrder.id,
-        amount: Number(paymentAmount),
-        method: paymentMethod,
-      }),
-    });
-    setPaymentAmount("");
-    load();
-    setSelectedOrder(null);
+    try {
+      await api("/payments", {
+        method: "POST",
+        body: JSON.stringify({
+          orderId: selectedOrder.id,
+          amount: Number(paymentAmount),
+          method: paymentMethod,
+        }),
+      });
+      setPaymentAmount("");
+      load();
+      setSelectedOrder(null);
+      showToast("Paiement enregistré");
+    } catch {
+      showToast("Impossible d'enregistrer le paiement", "error");
+    }
   }
 
   function orderTotal(order: Order) {
@@ -228,11 +267,17 @@ export default function Orders() {
         <input
           placeholder="Rechercher (référence, client, téléphone)"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
         />
         <select
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as OrderStatus | "")}
+          onChange={(e) => {
+            setStatusFilter(e.target.value as OrderStatus | "");
+            setPage(1);
+          }}
         >
           <option value="">Tous les statuts</option>
           {(Object.keys(STATUS_LABELS) as OrderStatus[]).map((s) => (
@@ -246,17 +291,23 @@ export default function Orders() {
       <table>
         <thead>
           <tr>
-            <th>Référence</th>
+            <th className="sortable" onClick={() => toggleSort("reference")}>
+              Référence <span className="sort-arrow">{sortIndicator("reference")}</span>
+            </th>
             <th>Client</th>
-            <th>Statut</th>
-            <th>Échéance</th>
+            <th className="sortable" onClick={() => toggleSort("status")}>
+              Statut <span className="sort-arrow">{sortIndicator("status")}</span>
+            </th>
+            <th className="sortable" onClick={() => toggleSort("dueDate")}>
+              Échéance <span className="sort-arrow">{sortIndicator("dueDate")}</span>
+            </th>
             <th>Total</th>
             <th>Payé</th>
             <th>Actions</th>
           </tr>
         </thead>
         <tbody>
-          {orders.map((order) => (
+          {result?.items.map((order) => (
             <tr key={order.id} className={isOverdue(order) ? "overdue-row" : undefined}>
               <td>{order.reference}</td>
               <td>{order.client.name}</td>
@@ -296,13 +347,22 @@ export default function Orders() {
               </td>
             </tr>
           ))}
-          {orders.length === 0 && (
+          {result && result.items.length === 0 && (
             <tr>
               <td colSpan={7}>Aucune commande trouvée.</td>
             </tr>
           )}
         </tbody>
       </table>
+
+      {result && (
+        <Pagination
+          page={result.page}
+          pageSize={result.pageSize}
+          total={result.total}
+          onPageChange={setPage}
+        />
+      )}
 
       {selectedOrder && (
         <div className="modal-backdrop" onClick={() => setSelectedOrder(null)}>

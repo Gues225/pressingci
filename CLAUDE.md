@@ -79,6 +79,12 @@ Validation is zod at the top of each route file; Prisma errors (e.g. unique cons
 
 Role gating on the frontend (e.g. hiding the "Employés" nav link or the article-creation form for non-managers) is presentation-only; the actual enforcement is server-side in `authorize(...)`.
 
+Toasts (`src/components/ToastContext.tsx`, mounted once in `App.tsx`) are the app's only success/error feedback channel outside of inline form validation — call `useToast().showToast(message, "success" | "error")` after a mutation resolves. Sorting comes in two unrelated flavors: `useSortableData` (`src/useSortableData.ts`) sorts an already-fully-loaded array client-side (used by Articles/Stock/Expenses/Employees, none of which paginate), while Clients/Orders sort server-side via `sortBy`/`sortDir` query params (see below) since sorting only the current page client-side would be misleading. Both drive the same `th.sortable` / `.sort-arrow` markup, so don't assume every sortable header behaves the same way underneath.
+
+The layout collapses to a top bar with a hamburger toggle (`.mobile-nav-toggle`, `nav-open` class on `.sidebar`) below 768px — see the `@media (max-width: 768px)` block in `index.css`. `Layout.tsx` closes the menu on every route change via a `useLocation()`-keyed effect, so it doesn't stay open after navigating.
+
+**Pagination is opt-in per request, not a blanket API change.** `GET /clients` and `GET /orders` respond with a plain array when called with no `page` param (used by things that need the *entire* list, like the client `<select>` in the order-creation form) and with `{ items, total, page, pageSize }` when `page` is present (used by the Clients/Orders list pages themselves). If you add a new caller of either endpoint, check which shape you're getting back — it depends entirely on whether you passed `page`, and TypeScript won't catch a mismatch since both routes are hand-typed on the frontend per call site.
+
 ### Session security
 Auth went through two designs. The current one:
 

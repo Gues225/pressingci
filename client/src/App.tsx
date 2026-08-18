@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "./auth/AuthContext";
+import { ToastProvider } from "./components/ToastContext";
 import Layout from "./components/Layout";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
@@ -14,18 +15,20 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route element={<Layout />}>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/clients" element={<Clients />} />
-            <Route path="/commandes" element={<Orders />} />
-            <Route path="/articles" element={<Articles />} />
-            <Route path="/stock" element={<Stock />} />
-            <Route path="/depenses" element={<Expenses />} />
-            <Route path="/employes" element={<Employees />} />
-          </Route>
-        </Routes>
+        <ToastProvider>
+          <Routes>
+            <Route path="/login" element={<Login />} />
+            <Route element={<Layout />}>
+              <Route path="/" element={<Dashboard />} />
+              <Route path="/clients" element={<Clients />} />
+              <Route path="/commandes" element={<Orders />} />
+              <Route path="/articles" element={<Articles />} />
+              <Route path="/stock" element={<Stock />} />
+              <Route path="/depenses" element={<Expenses />} />
+              <Route path="/employes" element={<Employees />} />
+            </Route>
+          </Routes>
+        </ToastProvider>
       </AuthProvider>
     </BrowserRouter>
   );

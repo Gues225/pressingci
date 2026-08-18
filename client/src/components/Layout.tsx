@@ -1,17 +1,32 @@
-import { NavLink, Outlet, Navigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { NavLink, Outlet, Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { ROLE_LABELS } from "../types";
 
 export default function Layout() {
   const { employee, logout, initializing } = useAuth();
+  const [navOpen, setNavOpen] = useState(false);
+  const location = useLocation();
+
+  useEffect(() => {
+    setNavOpen(false);
+  }, [location.pathname]);
 
   if (initializing) return null;
   if (!employee) return <Navigate to="/login" replace />;
 
   return (
     <div className="layout">
-      <aside className="sidebar">
+      <aside className={navOpen ? "sidebar nav-open" : "sidebar"}>
         <h1>Pressing</h1>
+        <button
+          type="button"
+          className="mobile-nav-toggle"
+          onClick={() => setNavOpen((open) => !open)}
+          aria-label="Ouvrir le menu"
+        >
+          ☰
+        </button>
         <nav>
           <NavLink to="/">Tableau de bord</NavLink>
           <NavLink to="/clients">Clients</NavLink>

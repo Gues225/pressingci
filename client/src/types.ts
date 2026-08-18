@@ -27,6 +27,13 @@ export const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   "Autre",
 ];
 
+export interface PaginatedResult<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 export interface Employee {
   id: string;
   name: string;

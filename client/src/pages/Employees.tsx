@@ -3,8 +3,11 @@ import type { FormEvent } from "react";
 import { api } from "../api";
 import type { Employee, Role } from "../types";
 import { ROLE_LABELS } from "../types";
+import { useToast } from "../components/ToastContext";
+import { useSortableData } from "../useSortableData";
 
 export default function Employees() {
+  const { showToast } = useToast();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -15,6 +18,7 @@ export default function Employees() {
   const [resetTarget, setResetTarget] = useState<Employee | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [resetError, setResetError] = useState<string | null>(null);
+  const { sorted, toggleSort, sortIndicator } = useSortableData(employees, "name");
 
   function load() {
     api<Employee[]>("/employees").then(setEmployees);
@@ -35,17 +39,23 @@ export default function Employees() {
       setPassword("");
       setRole("CAISSIER");
       load();
+      showToast("Employé créé");
     } catch {
       setError("Impossible de créer l'employé (email déjà utilisé ou mot de passe trop court)");
     }
   }
 
   async function toggleActive(employee: Employee) {
-    await api(`/employees/${employee.id}/active`, {
-      method: "PUT",
-      body: JSON.stringify({ active: !employee.active }),
-    });
-    load();
+    try {
+      await api(`/employees/${employee.id}/active`, {
+        method: "PUT",
+        body: JSON.stringify({ active: !employee.active }),
+      });
+      load();
+      showToast(employee.active ? "Employé désactivé" : "Employé activé");
+    } catch {
+      showToast("Action impossible", "error");
+    }
   }
 
   function openReset(employee: Employee) {
@@ -64,6 +74,7 @@ export default function Employees() {
         body: JSON.stringify({ password: newPassword }),
       });
       setResetTarget(null);
+      showToast("Mot de passe réinitialisé");
     } catch {
       setResetError("Mot de passe invalide (6 caractères minimum)");
     }
@@ -99,15 +110,21 @@ export default function Employees() {
       <table>
         <thead>
           <tr>
-            <th>Nom</th>
-            <th>Email</th>
-            <th>Rôle</th>
+            <th className="sortable" onClick={() => toggleSort("name")}>
+              Nom <span className="sort-arrow">{sortIndicator("name")}</span>
+            </th>
+            <th className="sortable" onClick={() => toggleSort("email")}>
+              Email <span className="sort-arrow">{sortIndicator("email")}</span>
+            </th>
+            <th className="sortable" onClick={() => toggleSort("role")}>
+              Rôle <span className="sort-arrow">{sortIndicator("role")}</span>
+            </th>
             <th>Statut</th>
             <th></th>
           </tr>
         </thead>
         <tbody>
-          {employees.map((emp) => (
+          {sorted.map((emp) => (
             <tr key={emp.id}>
               <td>{emp.name}</td>
               <td>{emp.email}</td>

@@ -119,6 +119,31 @@ describe("/api/orders", () => {
     expect(bySearch.body[0].client.name).toBe("Bob");
   });
 
+  it("paginates and sorts when a page param is given", async () => {
+    const { token } = await createEmployee();
+    const client = await createClient();
+    const article = await createArticle();
+
+    for (let i = 0; i < 3; i++) {
+      await request(app)
+        .post("/api/orders")
+        .set("Authorization", `Bearer ${token}`)
+        .send({ clientId: client.id, items: [{ articleId: article.id, quantity: 1 }] });
+    }
+
+    const paged = await request(app)
+      .get("/api/orders?page=1&pageSize=2")
+      .set("Authorization", `Bearer ${token}`);
+    expect(paged.body.items).toHaveLength(2);
+    expect(paged.body.total).toBe(3);
+
+    const sorted = await request(app)
+      .get("/api/orders?page=1&pageSize=10&sortBy=reference&sortDir=asc")
+      .set("Authorization", `Bearer ${token}`);
+    const references = sorted.body.items.map((o: { reference: string }) => o.reference);
+    expect(references).toEqual([...references].sort());
+  });
+
   it("streams a PDF invoice", async () => {
     const { token } = await createEmployee();
     const client = await createClient();
