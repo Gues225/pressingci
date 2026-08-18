@@ -162,4 +162,24 @@ describe("/api/orders", () => {
     expect(res.headers["content-type"]).toBe("application/pdf");
     expect(res.body.length ?? res.text.length).toBeGreaterThan(0);
   });
+
+  it("streams a PDF deposit ticket", async () => {
+    const { token } = await createEmployee();
+    const client = await createClient();
+    const article = await createArticle({ price: 1000 });
+
+    const order = await request(app)
+      .post("/api/orders")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ clientId: client.id, items: [{ articleId: article.id, quantity: 2 }] });
+
+    const res = await request(app)
+      .get(`/api/orders/${order.body.id}/ticket`)
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toBe("application/pdf");
+    expect(res.headers["content-disposition"]).toContain(`${order.body.reference}-ticket.pdf`);
+    expect(res.body.length ?? res.text.length).toBeGreaterThan(0);
+  });
 });

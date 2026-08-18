@@ -231,6 +231,69 @@ router.get("/:id/invoice", async (req, res) => {
   doc.end();
 });
 
+// Narrow receipt-style PDF (~80mm thermal-printer width) handed to the
+// client at drop-off — what they show to reclaim their laundry. Deliberately
+// omits prices/payment details, unlike /invoice: it's a claim ticket, not a
+// financial document. Page height is computed up front from the item count
+// since pdfkit needs a fixed page size at creation time.
+const TICKET_WIDTH = 227; // ~80mm at 72dpi, the common thermal receipt width
+const TICKET_MARGIN = 14;
+
+router.get("/:id/ticket", async (req, res) => {
+  const order = await prisma.order.findUnique({
+    where: { id: req.params.id },
+    include: { client: true, items: { include: { article: true } } },
+  });
+  if (!order) return res.status(404).json({ error: "Commande introuvable" });
+
+  const totalItems = order.items.reduce((sum, item) => sum + item.quantity, 0);
+  const height = 230 + order.items.length * 16;
+
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `attachment; filename="${order.reference}-ticket.pdf"`);
+
+  const doc = new PDFDocument({ size: [TICKET_WIDTH, height], margin: TICKET_MARGIN });
+  doc.pipe(res);
+
+  const contentWidth = TICKET_WIDTH - TICKET_MARGIN * 2;
+
+  doc.fontSize(14).text("PRESSING", { align: "center" });
+  doc.fontSize(8).fillColor("#555").text("Ticket de dépôt", { align: "center" });
+  doc.moveDown(0.5);
+  doc.moveTo(TICKET_MARGIN, doc.y).lineTo(TICKET_WIDTH - TICKET_MARGIN, doc.y).stroke();
+  doc.moveDown(0.5);
+
+  doc.fillColor("#000").fontSize(16).text(order.reference, { align: "center" });
+  doc.moveDown(0.5);
+  doc.moveTo(TICKET_MARGIN, doc.y).lineTo(TICKET_WIDTH - TICKET_MARGIN, doc.y).stroke();
+  doc.moveDown(0.5);
+
+  doc.fontSize(9);
+  doc.text(`Client: ${order.client.name}`);
+  doc.text(`Tél: ${order.client.phone}`);
+  doc.text(`Déposé le: ${order.createdAt.toLocaleDateString("fr-FR")}`);
+  doc.text(`Prêt le: ${order.dueDate ? order.dueDate.toLocaleDateString("fr-FR") : "à confirmer"}`);
+  doc.moveDown(0.5);
+  doc.moveTo(TICKET_MARGIN, doc.y).lineTo(TICKET_WIDTH - TICKET_MARGIN, doc.y).stroke();
+  doc.moveDown(0.5);
+
+  for (const item of order.items) {
+    doc.text(`${item.quantity} x ${item.article.name}`, { width: contentWidth });
+  }
+  doc.moveDown(0.5);
+  doc.moveTo(TICKET_MARGIN, doc.y).lineTo(TICKET_WIDTH - TICKET_MARGIN, doc.y).stroke();
+  doc.moveDown(0.5);
+
+  doc.fontSize(9).text(`Total articles: ${totalItems}`, { align: "right" });
+  doc.moveDown(1);
+  doc
+    .fontSize(8)
+    .fillColor("#555")
+    .text("Merci de présenter ce ticket lors du retrait.", { align: "center" });
+
+  doc.end();
+});
+
 router.patch("/:id/status", async (req, res) => {
   const parsed = statusSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });

@@ -340,6 +340,14 @@ export default function Orders() {
                 </button>
                 <button
                   type="button"
+                  onClick={() =>
+                    downloadFile(`/orders/${order.id}/ticket`, `${order.reference}-ticket.pdf`)
+                  }
+                >
+                  Ticket
+                </button>
+                <button
+                  type="button"
                   onClick={() => downloadFile(`/orders/${order.id}/invoice`, `${order.reference}.pdf`)}
                 >
                   Facture
