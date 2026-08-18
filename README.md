@@ -44,4 +44,31 @@ Le dépôt contient deux projets npm indépendants, sans outillage de workspace 
 
 5. Ouvrir http://localhost:5173 et se connecter avec `admin@pressing.local` / `admin123`.
 
+## Déploiement
+
+En production, `server` sert directement les fichiers statiques du client (une seule origine, un seul processus, un seul port) — il n'y a donc rien à configurer côté CORS ou cookies cross-origin.
+
+1. Construire les deux projets :
+
+   ```bash
+   cd client && npm install && npm run build   # -> client/dist
+   cd ../server && npm install && npm run build # -> server/dist
+   ```
+
+2. Sur la machine/le service de production, définir les variables d'environnement (pas de fichier `.env` copié tel quel) :
+   - `NODE_ENV=production`
+   - `JWT_SECRET` — un secret réel et aléatoire ; le serveur refuse de démarrer si c'est encore la valeur d'exemple.
+   - `DATABASE_URL` — chemin vers le fichier SQLite, **sur un disque persistant** (beaucoup d'hébergeurs ont un système de fichiers éphémère qui efface la base à chaque redéploiement/redémarrage).
+   - `PORT` — port d'écoute (optionnel, 4000 par défaut).
+
+3. Appliquer les migrations puis démarrer :
+
+   ```bash
+   cd server
+   npx prisma migrate deploy
+   node dist/index.js
+   ```
+
+4. Le cookie de session est marqué `Secure` en production : l'application doit être servie en HTTPS (via le reverse proxy ou l'hébergeur), sinon aucune session ne pourra se maintenir.
+
 Voir [CLAUDE.md](CLAUDE.md) pour le détail de l'architecture, des commandes disponibles et des conventions du projet.

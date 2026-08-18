@@ -17,7 +17,7 @@ Run these from inside `server/` or `client/` respectively — there is no root `
 ```
 npm run dev              # start API with hot reload (tsx watch) on :4000
 npm run build             # tsc compile to dist/
-npm start                 # run compiled dist/index.js
+npm start                 # run compiled dist/index.js (also serves client/dist when NODE_ENV=production — see Deployment)
 npm run lint               # tsc --noEmit (no separate linter configured)
 npm run prisma:generate    # regenerate Prisma client after schema changes
 npm run prisma:migrate     # create + apply a new migration (dev)
@@ -86,7 +86,19 @@ Auth went through two designs. The current one:
 - **Revocable sessions, verified fresh on every request.** Each login creates a `Session` row; the JWT's `sessionId` just points at it. `authenticate` looks up that row (joined to `Employee`) on *every* request and builds `req.auth` from the live DB record — role, name, `active` — never from the JWT's own claims (which carry nothing but the id anyway). Deleting the `Session` row is what "logging someone out" *means* here: `POST /auth/logout` deletes the caller's own row; deactivating an employee (`PUT /employees/:id/active` with `active: false`) and resetting their password (`PUT /employees/:id/password`) both delete *all* of that employee's sessions. In every case the effect is immediate — no waiting out the token's 12h lifetime, which is exactly the gap this replaced (previously the JWT payload was trusted as-is and nothing was revocable). There's no scheduled cleanup job for expired sessions; `POST /auth/login` opportunistically deletes rows older than the session lifetime whenever it runs, which keeps the table bounded without needing a cron job.
 - **Brute-force protection, two layers.** Per-account: `Employee.failedLoginAttempts`/`lockedUntil` — 5 wrong passwords locks that account for 15 minutes (`MAX_FAILED_ATTEMPTS`/`LOCKOUT_MINUTES` in `routes/auth.ts`), returned as `423`, and a *correct* password during the lockout window still gets `423`, not `200`. A successful login resets the counter. Per-IP: `express-rate-limit` on `POST /auth/login` (20/15min) as coarse defense-in-depth against spraying many different accounts from one source — this is intentionally the *secondary* mechanism; the account lockout is what tests actually exercise. The IP limiter is skipped when `NODE_ENV=test` because its in-memory counter isn't reset by the per-test DB truncation and would otherwise trip partway through a full `vitest run`.
 - **No separate CSRF token.** `SameSite=Lax` already blocks the cookie from being attached to cross-site `POST`/`PUT`/`DELETE` requests (it only rides along on top-level cross-site `GET` navigation), which covers CSRF for every state-changing route in this app without extra machinery. This reasoning holds as long as mutations stay off `GET` — don't add a mutating `GET` route.
-- **Dev-proxy assumption.** Cookie auth here relies on the browser only ever talking to `:5173` (Vite's `/api` proxy to `:4000`), so it's a same-origin request as far as the browser is concerned and the cookie "just works" with no CORS/`credentials` configuration needed. A production deployment that serves the API from a different origin than the frontend would need `cors({ origin: <frontend-origin>, credentials: true })` and `secure: true` on the cookie (already conditioned on `NODE_ENV === "production"`) — neither is set up, because there's no production deployment target yet.
+- **Same-origin by construction, in dev and in prod.** In dev the browser only ever talks to `:5173` (Vite's `/api` proxy to `:4000`); in production `app.ts` serves the client's static build itself (see **Deployment** below). Either way the browser sees one origin, so the cookie "just works" with no CORS/`credentials` configuration needed — this app deliberately avoids ever having the API and the frontend live on two different origins, specifically to sidestep cross-origin cookie complexity.
+
+### Deployment
+There's a single deployment model, all gated on `NODE_ENV=production`:
+
+- `app.ts` mounts `express.static(client/dist)` plus a catch-all `GET *` that serves `client/dist/index.html` (for React Router's client-side routes), but only after every `/api/*` router — and after a JSON 404 handler mounted at `/api` — so an unmatched API path 404s as JSON instead of falling through to the SPA fallback and coming back as HTML.
+- `index.ts` refuses to start if `JWT_SECRET` is unset or still equal to the placeholder in `.env.example` — a copy-pasted dev `.env` deployed as-is fails loudly instead of silently signing tokens with a known secret.
+- `app.set("trust proxy", 1)` so the real client IP/protocol (not the reverse proxy's) is what the login rate limiter and the `Secure` cookie check see.
+- The session cookie's `Secure` flag means the app **only works over HTTPS** in production — there's no dev-mode bypass, so it must sit behind a TLS-terminating reverse proxy or hosting platform.
+- `DATABASE_URL` must point at a persistent disk/volume — SQLite is a file, and several low-cost hosts wipe the filesystem on every redeploy/restart, which would silently reset the shop's entire database.
+- A final `app.use((err, req, res, next) => ...)` error handler returns JSON for anything reaching `next(err)` (e.g. an uncaught Prisma error) — without it, Express's default handler returns an HTML error page, which every frontend caller would fail to parse as JSON.
+
+Build/run: `npm run build` in both `client/` and `server/`, then `npx prisma migrate deploy` and `node dist/index.js` from `server/` with the env vars above set. See the root [README.md](README.md) for the full walkthrough.
 
 ### Cross-cutting: status/role/method vocabularies
 Because these are strings end-to-end (not DB enums), the three fixed vocabularies are duplicated in three places and must be kept consistent by hand:
