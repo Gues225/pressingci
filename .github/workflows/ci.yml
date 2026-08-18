@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  server:
+    name: Server (lint, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - run: npm ci
+
+      # Explicit, so this doesn't silently depend on @prisma/client's
+      # postinstall hook actually running (it's gated by npm's allowScripts
+      # allowlist in package.json — this step works regardless).
+      - run: npx prisma generate
+
+      - run: npm run lint
+
+      # Backend tests push the schema to their own throwaway SQLite file
+      # (server/tests/test.db) and never touch dev.db — see
+      # tests/globalSetup.ts — so no DATABASE_URL/JWT_SECRET secrets are
+      # needed here; vitest.config.ts injects test-only values itself.
+      - run: npm test
+
+      - run: npm run build
+
+  client:
+    name: Client (lint, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

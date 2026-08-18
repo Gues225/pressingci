@@ -43,6 +43,9 @@ Frontend tests live in `client/tests/` (not `src/`) and are excluded from the `t
 ### First-time setup
 `server/.env` is gitignored (see root `.gitignore`); copy `server/.env.example` to `server/.env` on a fresh clone (`DATABASE_URL`, `JWT_SECRET`, `PORT` — dev defaults are fine as-is). After `npm install` in `server/`, run `npm run prisma:migrate` then `npm run seed` to get a working admin login (`admin@pressing.local` / `admin123`) and demo articles before starting the frontend. See the root [README.md](README.md) for the full clone-to-running walkthrough.
 
+### CI
+`.github/workflows/ci.yml` runs two independent jobs (`server`, `client`) on push to `main`/`master` and on every pull request: `npm ci`, lint (`tsc --noEmit` / `oxlint`), `npm test`, `npm run build`. The server job also runs `npx prisma generate` explicitly before testing/building, rather than relying on `@prisma/client`'s postinstall hook — that hook is gated by the `allowScripts` allowlist in `server/package.json`, and the explicit step means CI doesn't silently depend on that allowlist actually firing. No secrets are needed: backend tests run against their own throwaway SQLite file, never `dev.db` (see `tests/globalSetup.ts` above). This repo has no configured git remote yet, so the workflow only activates once it's pushed to GitHub.
+
 ## Architecture
 
 ### Data model (`server/prisma/schema.prisma`)
