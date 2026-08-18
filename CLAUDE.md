@@ -117,6 +117,8 @@ There's a single deployment model, all gated on `NODE_ENV=production`:
 
 Build/run: `npm run build` in both `client/` and `server/`, then `npx prisma migrate deploy` and `node dist/index.js` from `server/` with the env vars above set. See the root [README.md](README.md) for the full walkthrough.
 
+**Containerized deploy (Railway).** The root `Dockerfile` is a two-stage build: stage 1 builds `client/dist`, stage 2 installs full `server/` deps (including devDependencies, so the `prisma` CLI is available at runtime — not just `@prisma/client`), runs `tsc`, and copies `client/dist` alongside it so the `path.join(__dirname, "..", "..", "client", "dist")` lookup in `app.ts` resolves inside the image the same way it does in a bare `server/dist/index.js` run. The image's `CMD` runs `npx prisma migrate deploy` before `node dist/index.js`, so every deploy self-migrates — there's no separate migration step to remember. `railway.json` points Railway at the Dockerfile builder and the `/api/health` route for its healthcheck. This setup needs a Railway volume mounted at `/data` with `DATABASE_URL=file:/data/prod.db` — SQLite on Railway's default ephemeral container disk would be wiped on every redeploy. Full step-by-step in the root [README.md](README.md#sur-railway-avec-un-nom-de-domaine-recommandé).
+
 ### Cross-cutting: status/role/method vocabularies
 Because these are strings end-to-end (not DB enums), the three fixed vocabularies are duplicated in three places and must be kept consistent by hand:
 - `OrderStatus`: RECU, EN_TRAITEMENT, PRET, LIVRE, ANNULE

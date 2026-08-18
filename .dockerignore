@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+server/dev.db
+server/dev.db-journal
+server/tests/test.db
+**/.env
+.git
+.github
+*.md

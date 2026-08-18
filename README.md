@@ -48,6 +48,8 @@ Le dépôt contient deux projets npm indépendants, sans outillage de workspace 
 
 En production, `server` sert directement les fichiers statiques du client (une seule origine, un seul processus, un seul port) — il n'y a donc rien à configurer côté CORS ou cookies cross-origin.
 
+### Générique (n'importe quel hébergeur Node.js)
+
 1. Construire les deux projets :
 
    ```bash
@@ -70,5 +72,37 @@ En production, `server` sert directement les fichiers statiques du client (une s
    ```
 
 4. Le cookie de session est marqué `Secure` en production : l'application doit être servie en HTTPS (via le reverse proxy ou l'hébergeur), sinon aucune session ne pourra se maintenir.
+
+### Sur Railway, avec un nom de domaine (recommandé)
+
+Le dépôt contient un `Dockerfile` (multi-stage : build du client, puis build+run du serveur qui sert `client/dist`) et un `railway.json` (builder Docker + healthcheck sur `/api/health`), prêts à l'emploi pour [Railway](https://railway.app).
+
+1. **Pousser le dépôt sur GitHub** (Railway déploie depuis un dépôt Git) :
+
+   ```bash
+   git remote add origin https://github.com/<votre-compte>/<nom-du-repo>.git
+   git push -u origin master
+   ```
+
+2. **Créer un projet Railway** → "Deploy from GitHub repo" → sélectionner ce dépôt. Railway détecte le `Dockerfile` automatiquement.
+
+3. **Ajouter un volume persistant** (obligatoire — SQLite est un fichier) : dans l'onglet "Volumes" du service, créer un volume monté sur `/data`.
+
+4. **Définir les variables d'environnement** du service :
+   - `NODE_ENV=production`
+   - `JWT_SECRET` — générer un secret aléatoire, ex. `openssl rand -base64 32`
+   - `DATABASE_URL=file:/data/prod.db` (doit pointer dans le volume monté à l'étape 3)
+
+   Railway fournit `PORT` automatiquement — rien à faire de ce côté.
+
+5. **Déployer.** Railway build l'image et démarre le conteneur ; `npx prisma migrate deploy` s'exécute avant `node dist/index.js` (voir le `CMD` du `Dockerfile`), donc la base est migrée automatiquement à chaque déploiement.
+
+6. **Se connecter avec le domaine gratuit fourni par Railway** (`<projet>.up.railway.app`, HTTPS déjà actif) pour vérifier que tout fonctionne avant de brancher un domaine personnalisé.
+
+7. **Acheter un nom de domaine** chez un registrar (Cloudflare Registrar, Namecheap, OVH, etc. — quelques euros/an). C'est un achat que vous devez faire vous-même.
+
+8. **Brancher le domaine sur Railway** : dans l'onglet "Settings" → "Networking" du service, "Custom Domain", entrer le domaine acheté. Railway indique un enregistrement DNS (`CNAME`, ou `A`+`TXT`) à créer chez votre registrar. Une fois le DNS propagé (de quelques minutes à quelques heures), Railway émet automatiquement un certificat HTTPS pour ce domaine.
+
+9. Se connecter à `https://<votre-domaine>` depuis n'importe quel ordinateur avec `admin@pressing.local` / `admin123`, puis **changer ce mot de passe immédiatement** (Employés → réinitialiser le mot de passe) puisque l'app est maintenant accessible publiquement.
 
 Voir [CLAUDE.md](CLAUDE.md) pour le détail de l'architecture, des commandes disponibles et des conventions du projet.
