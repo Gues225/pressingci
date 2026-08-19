@@ -28,5 +28,7 @@ COPY --from=client-build /app/client/dist /app/client/dist
 ENV NODE_ENV=production
 EXPOSE 4000
 
-# Apply any pending migrations against the persistent volume, then start.
-CMD ["sh", "-c", "npx prisma migrate deploy && node dist/index.js"]
+# Apply any pending migrations, then seed the admin account/demo articles if
+# they're missing (seed.ts checks before creating, safe to run every start —
+# this is what actually creates the first login on a brand-new volume), then start.
+CMD ["sh", "-c", "npx prisma migrate deploy && npm run seed && node dist/index.js"]
