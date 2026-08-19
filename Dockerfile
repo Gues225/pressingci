@@ -10,6 +10,11 @@ COPY client/ ./
 RUN npm run build
 
 FROM node:22-alpine
+# Alpine's base image ships without OpenSSL's shared libraries. Prisma's
+# engine needs them to detect the libssl version at generate/runtime —
+# without this it warns, falls back to a guessed version, and can fail
+# to start entirely ("Please manually install OpenSSL...").
+RUN apk add --no-cache openssl
 WORKDIR /app/server
 # Copy the Prisma schema before `npm ci` so its postinstall (`prisma generate`)
 # has something to generate against.
