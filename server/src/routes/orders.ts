@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
 import PDFDocument from "pdfkit";
 import { prisma } from "../prisma";
 import { authenticate, authorize } from "../middleware/auth";
@@ -17,15 +18,30 @@ const orderItemSchema = z.object({
 const orderSchema = z.object({
   clientId: z.string().min(1),
   dueDate: z.string().datetime().optional(),
-  items: z.array(orderItemSchema).min(1),
+  // Bounded: express.json already caps the body at 100kb, but a huge array
+  // would still create thousands of rows and a giant PDF in one request.
+  items: z.array(orderItemSchema).min(1).max(200),
 });
 
 const editOrderSchema = z.object({
   dueDate: z.string().datetime().nullable().optional(),
-  items: z.array(orderItemSchema).min(1),
+  items: z.array(orderItemSchema).min(1).max(200),
 });
 
 const LOCKED_STATUSES = new Set(["LIVRE", "ANNULE"]);
+
+// Explicit state machine. Without it, PATCH could reopen a LIVRE/ANNULE order
+// and then PUT could rewrite its lines — silently bypassing the lock above.
+// Forward jumps are allowed (a small shop often skips straight from RECU to
+// LIVRE); what is forbidden is moving backwards and, above all, leaving
+// LIVRE/ANNULE, which are final.
+const STATUS_TRANSITIONS: Record<string, readonly string[]> = {
+  RECU: ["EN_TRAITEMENT", "PRET", "LIVRE", "ANNULE"],
+  EN_TRAITEMENT: ["PRET", "LIVRE", "ANNULE"],
+  PRET: ["LIVRE", "EN_TRAITEMENT", "ANNULE"],
+  LIVRE: [],
+  ANNULE: [],
+};
 
 const statusSchema = z.object({
   status: z.enum(["RECU", "EN_TRAITEMENT", "PRET", "LIVRE", "ANNULE"]),
@@ -41,6 +57,14 @@ async function nextReference() {
   const count = await prisma.order.count();
   const year = new Date().getFullYear();
   return `CMD-${year}-${String(count + 1).padStart(4, "0")}`;
+}
+
+function isReferenceCollision(err: unknown) {
+  return (
+    err instanceof Prisma.PrismaClientKnownRequestError &&
+    err.code === "P2002" &&
+    String((err.meta as { target?: unknown } | undefined)?.target ?? "").includes("reference")
+  );
 }
 
 const ORDER_SORTABLE_FIELDS = ["createdAt", "reference", "status", "dueDate"] as const;
@@ -77,9 +101,10 @@ router.get("/", async (req, res) => {
     payments: true,
   } as const;
 
-  const page = req.query.page ? Number(req.query.page) : undefined;
-  if (page && page > 0) {
-    const pageSize = req.query.pageSize ? Math.min(Number(req.query.pageSize), 100) : 20;
+  const page = Number(req.query.page);
+  if (Number.isInteger(page) && page > 0) {
+    const rawPageSize = Number(req.query.pageSize);
+    const pageSize = Number.isFinite(rawPageSize) && rawPageSize > 0 ? Math.min(rawPageSize, 100) : 20;
     const [items, total] = await Promise.all([
       prisma.order.findMany({ where, include, orderBy, skip: (page - 1) * pageSize, take: pageSize }),
       prisma.order.count({ where }),
@@ -149,22 +174,34 @@ router.post("/", async (req, res) => {
     return res.status(400).json({ error: "Un ou plusieurs articles sont introuvables" });
   }
 
-  const reference = await nextReference();
-  const order = await prisma.order.create({
-    data: {
-      reference,
-      clientId,
-      employeeId: req.auth!.id,
-      dueDate: dueDate ? new Date(dueDate) : undefined,
-      items: {
-        create: items.map((item) => {
-          const article = articles.find((a) => a.id === item.articleId)!;
-          return { articleId: item.articleId, quantity: item.quantity, unitPrice: article.price };
-        }),
-      },
-    },
-    include: { client: true, items: { include: { article: true } } },
-  });
+  // count()+1 is not atomic: two concurrent creations can compute the same
+  // reference and one hits the unique constraint. Retry with a fresh count
+  // rather than surfacing a 500 to the cashier.
+  let order;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const reference = await nextReference();
+    try {
+      order = await prisma.order.create({
+        data: {
+          reference,
+          clientId,
+          employeeId: req.auth!.id,
+          dueDate: dueDate ? new Date(dueDate) : undefined,
+          items: {
+            create: items.map((item) => {
+              const article = articles.find((a) => a.id === item.articleId)!;
+              return { articleId: item.articleId, quantity: item.quantity, unitPrice: article.price };
+            }),
+          },
+        },
+        include: { client: true, items: { include: { article: true } } },
+      });
+      break;
+    } catch (err) {
+      if (!isReferenceCollision(err) || attempt === 4) throw err;
+    }
+  }
+  if (!order) return res.status(409).json({ error: "Impossible de générer une référence unique" });
   await logActivity({
     employeeId: req.auth!.id,
     action: "ORDER_CREATED",
@@ -353,9 +390,26 @@ router.patch("/:id/status", async (req, res) => {
   const existing = await prisma.order.findUnique({ where: { id: req.params.id } });
   if (!existing) return res.status(404).json({ error: "Commande introuvable" });
 
+  const next = parsed.data.status;
+  if (next === existing.status) return res.json(existing);
+
+  const allowed = STATUS_TRANSITIONS[existing.status] ?? [];
+  if (!allowed.includes(next)) {
+    await logActivity({
+      employeeId: req.auth!.id,
+      action: "ORDER_STATUS_REFUSED",
+      entityType: "Order",
+      entityId: existing.id,
+      details: `${existing.reference}: ${existing.status} → ${next}`,
+    });
+    return res.status(409).json({
+      error: `Transition de statut refusée (${existing.status} → ${next})`,
+    });
+  }
+
   const order = await prisma.order.update({
     where: { id: req.params.id },
-    data: { status: parsed.data.status },
+    data: { status: next },
   });
   await logActivity({
     employeeId: req.auth!.id,

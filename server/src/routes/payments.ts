@@ -10,14 +10,62 @@ router.use(authenticate);
 
 const paymentSchema = z.object({
   orderId: z.string().min(1),
-  amount: z.number().positive(),
+  amount: z.number().positive().finite(),
   method: z.enum(["ESPECES", "CARTE", "MOBILE_MONEY"]),
 });
+
+// Thrown inside the transaction so the read-check-write stays atomic; the
+// route turns it into the matching HTTP response.
+class PaymentError extends Error {
+  constructor(
+    public status: number,
+    message: string
+  ) {
+    super(message);
+  }
+}
 
 router.post("/", async (req, res) => {
   const parsed = paymentSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-  const payment = await prisma.payment.create({ data: parsed.data, include: { order: true } });
+
+  let payment;
+  try {
+    payment = await prisma.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({
+        where: { id: parsed.data.orderId },
+        include: { items: true, payments: true },
+      });
+      if (!order) throw new PaymentError(404, "Commande introuvable");
+      if (order.status === "ANNULE") {
+        throw new PaymentError(409, "Impossible d'encaisser une commande annulée");
+      }
+
+      const total = order.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+      const paid = order.payments.reduce((sum, p) => sum + p.amount, 0);
+      const remaining = total - paid;
+      if (remaining <= 0) {
+        throw new PaymentError(409, "Cette commande est déjà entièrement payée");
+      }
+      // Tolerance keeps a legitimate "pay the exact remainder" from being
+      // rejected by floating-point noise on non-round totals.
+      if (parsed.data.amount > remaining + 0.01) {
+        throw new PaymentError(
+          409,
+          `Montant supérieur au reste dû (${remaining.toFixed(0)} F)`
+        );
+      }
+
+      return tx.payment.create({
+        data: parsed.data,
+        include: { order: true },
+      });
+    });
+  } catch (err) {
+    if (err instanceof PaymentError) return res.status(err.status).json({ error: err.message });
+    throw err;
+  }
+
   await logActivity({
     employeeId: req.auth!.id,
     action: "PAYMENT_RECORDED",

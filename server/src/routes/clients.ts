@@ -37,8 +37,9 @@ router.get("/", async (req, res) => {
   const orderBy = { [sortBy]: sortDir };
 
   const page = req.query.page ? Number(req.query.page) : undefined;
-  if (page && page > 0) {
-    const pageSize = req.query.pageSize ? Math.min(Number(req.query.pageSize), 100) : 20;
+  if (page && Number.isInteger(page) && page > 0) {
+    const rawPageSize = Number(req.query.pageSize);
+    const pageSize = Number.isFinite(rawPageSize) && rawPageSize > 0 ? Math.min(rawPageSize, 100) : 20;
     const [items, total] = await Promise.all([
       prisma.client.findMany({ where, orderBy, skip: (page - 1) * pageSize, take: pageSize }),
       prisma.client.count({ where }),

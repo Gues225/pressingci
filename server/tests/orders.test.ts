@@ -182,4 +182,67 @@ describe("/api/orders", () => {
     expect(res.headers["content-disposition"]).toContain(`${order.body.reference}-ticket.pdf`);
     expect(res.body.length ?? res.text.length).toBeGreaterThan(0);
   });
+
+  it("refuses to reopen a delivered order (rejects the PUT-lock bypass)", async () => {
+    const { token } = await createEmployee();
+    const client = await createClient();
+    const article = await createArticle();
+
+    const order = await request(app)
+      .post("/api/orders")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ clientId: client.id, items: [{ articleId: article.id, quantity: 1 }] });
+
+    const delivered = await request(app)
+      .patch(`/api/orders/${order.body.id}/status`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ status: "LIVRE" });
+    expect(delivered.status).toBe(200);
+
+    for (const status of ["RECU", "EN_TRAITEMENT", "PRET", "ANNULE"]) {
+      const reopened = await request(app)
+        .patch(`/api/orders/${order.body.id}/status`)
+        .set("Authorization", `Bearer ${token}`)
+        .send({ status });
+      expect(reopened.status).toBe(409);
+    }
+
+    // And the lines really are still locked.
+    const edited = await request(app)
+      .put(`/api/orders/${order.body.id}`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ items: [{ articleId: article.id, quantity: 9 }] });
+    expect(edited.status).toBe(409);
+  });
+
+  it("refuses to reopen a cancelled order", async () => {
+    const { token } = await createEmployee();
+    const client = await createClient();
+    const article = await createArticle();
+
+    const order = await request(app)
+      .post("/api/orders")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ clientId: client.id, items: [{ articleId: article.id, quantity: 1 }] });
+
+    await request(app)
+      .patch(`/api/orders/${order.body.id}/status`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ status: "ANNULE" });
+
+    const reopened = await request(app)
+      .patch(`/api/orders/${order.body.id}/status`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ status: "RECU" });
+    expect(reopened.status).toBe(409);
+  });
+
+  it("rejects a pageSize that isn't a positive number", async () => {
+    const { token } = await createEmployee();
+    const res = await request(app)
+      .get("/api/orders?page=1&pageSize=-5")
+      .set("Authorization", `Bearer ${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body.pageSize).toBeGreaterThan(0);
+  });
 });
