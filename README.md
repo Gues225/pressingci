@@ -21,7 +21,7 @@ Le dépôt contient deux projets npm indépendants, sans outillage de workspace 
    npm run seed
    ```
 
-   `prisma:migrate` applique le schéma sur une base SQLite locale (créée d'après `DATABASE_URL` dans `.env`), et `seed` crée un compte admin (`admin@pressing.local` / `admin123`) ainsi que des articles de démonstration.
+   `prisma:migrate` applique le schéma sur une base SQLite locale (créée d'après `DATABASE_URL` dans `.env`), et `seed` crée un compte admin de démonstration (`admin@pressing.local` / `admin123`, **développement uniquement**) ainsi que des articles de démonstration.
 
 3. Configurer le frontend :
 
@@ -42,7 +42,7 @@ Le dépôt contient deux projets npm indépendants, sans outillage de workspace 
    npm run dev      # SPA sur http://localhost:5173, proxy /api -> :4000
    ```
 
-5. Ouvrir http://localhost:5173 et se connecter avec `admin@pressing.local` / `admin123`.
+5. Ouvrir http://localhost:5173 et se connecter avec `admin@pressing.local` / `admin123` (identifiants de **développement** : `npm run seed` ne les crée jamais en production).
 
 ## Déploiement
 
@@ -59,15 +59,17 @@ En production, `server` sert directement les fichiers statiques du client (une s
 
 2. Sur la machine/le service de production, définir les variables d'environnement (pas de fichier `.env` copié tel quel) :
    - `NODE_ENV=production`
-   - `JWT_SECRET` — un secret réel et aléatoire ; le serveur refuse de démarrer si c'est encore la valeur d'exemple.
+   - `JWT_SECRET` — un secret réel et aléatoire d'au moins 32 caractères ; le serveur refuse de démarrer si c'est encore la valeur d'exemple.
    - `DATABASE_URL` — chemin vers le fichier SQLite, **sur un disque persistant** (beaucoup d'hébergeurs ont un système de fichiers éphémère qui efface la base à chaque redéploiement/redémarrage).
    - `PORT` — port d'écoute (optionnel, 4000 par défaut).
+   - `ADMIN_EMAIL` / `ADMIN_PASSWORD` — compte admin initial, créé une seule fois sur une base vide. **Sans ces variables, aucun compte n'est créé en production** : le mot de passe de démonstration n'existe plus. Le compte doit changer son mot de passe à la première connexion.
 
 3. Appliquer les migrations puis démarrer :
 
    ```bash
    cd server
    npx prisma migrate deploy
+   ADMIN_EMAIL=vous@exemple.com ADMIN_PASSWORD='mot-de-passe-long-et-unique' npm run seed
    node dist/index.js
    ```
 
@@ -92,10 +94,11 @@ Le dépôt contient un `Dockerfile` (multi-stage : build du client, puis build+r
    - `NODE_ENV=production`
    - `JWT_SECRET` — générer un secret aléatoire, ex. `openssl rand -base64 32`
    - `DATABASE_URL=file:/data/prod.db` (doit pointer dans le volume monté à l'étape 3)
+   - `ADMIN_EMAIL` et `ADMIN_PASSWORD` — compte admin initial créé au premier démarrage sur une base vide. Choisissez un mot de passe d'au moins 12 caractères ; il devra être changé à la première connexion. Sans ces variables, aucun compte admin n'est créé.
 
    Railway fournit `PORT` automatiquement — rien à faire de ce côté.
 
-5. **Déployer.** Railway build l'image et démarre le conteneur ; `npx prisma migrate deploy` s'exécute avant `node dist/index.js` (voir le `CMD` du `Dockerfile`), donc la base est migrée automatiquement à chaque déploiement.
+5. **Déployer.** Railway build l'image et démarre le conteneur ; `npx prisma migrate deploy` s'exécute avant `node dist/index.js` (voir le `CMD` du `Dockerfile`), donc la base est migrée automatiquement à chaque déploiement. Le conteneur tourne en utilisateur non privilégié `node` ; le volume `/data` est réaligné sur cet utilisateur au démarrage.
 
 6. **Se connecter avec le domaine gratuit fourni par Railway** (`<projet>.up.railway.app`, HTTPS déjà actif) pour vérifier que tout fonctionne avant de brancher un domaine personnalisé.
 
@@ -103,6 +106,6 @@ Le dépôt contient un `Dockerfile` (multi-stage : build du client, puis build+r
 
 8. **Brancher le domaine sur Railway** : dans l'onglet "Settings" → "Networking" du service, "Custom Domain", entrer le domaine acheté. Railway indique un enregistrement DNS (`CNAME`, ou `A`+`TXT`) à créer chez votre registrar. Une fois le DNS propagé (de quelques minutes à quelques heures), Railway émet automatiquement un certificat HTTPS pour ce domaine.
 
-9. Se connecter à `https://<votre-domaine>` depuis n'importe quel ordinateur avec `admin@pressing.local` / `admin123`, puis **changer ce mot de passe immédiatement** (Employés → réinitialiser le mot de passe) puisque l'app est maintenant accessible publiquement.
+9. Se connecter à `https://<votre-domaine>` avec `ADMIN_EMAIL` / `ADMIN_PASSWORD`. L'application impose immédiatement le choix d'un mot de passe personnel avant d'accéder aux données.
 
 Voir [CLAUDE.md](CLAUDE.md) pour le détail de l'architecture, des commandes disponibles et des conventions du projet.
