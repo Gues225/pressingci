@@ -40,6 +40,8 @@ export interface Employee {
   email: string;
   role: Role;
   active: boolean;
+  /** True while the account still has a bootstrap/admin-set password. */
+  mustChangePassword?: boolean;
 }
 
 export interface Client {

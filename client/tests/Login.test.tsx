@@ -45,6 +45,7 @@ describe("Login page", () => {
     renderLogin();
     const user = userEvent.setup();
 
+    await user.type(await screen.findByLabelText(/email/i), "admin@example.com");
     await user.type(await screen.findByLabelText(/mot de passe/i), "wrong-password");
     await user.click(screen.getByRole("button", { name: /se connecter/i }));
 
@@ -60,6 +61,7 @@ describe("Login page", () => {
     renderLogin();
     const user = userEvent.setup();
 
+    await user.type(await screen.findByLabelText(/email/i), "admin@example.com");
     await user.type(await screen.findByLabelText(/mot de passe/i), "wrong-password");
     await user.click(screen.getByRole("button", { name: /se connecter/i }));
 
@@ -75,6 +77,7 @@ describe("Login page", () => {
     renderLogin();
     const user = userEvent.setup();
 
+    await user.type(await screen.findByLabelText(/email/i), "admin@example.com");
     await user.type(await screen.findByLabelText(/mot de passe/i), "admin123");
     await user.click(screen.getByRole("button", { name: /se connecter/i }));
 

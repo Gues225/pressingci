@@ -14,6 +14,9 @@ export default function Layout() {
 
   if (initializing) return null;
   if (!employee) return <Navigate to="/login" replace />;
+  // Server-enforced gate: no other page can load until the provisional
+  // password is replaced, so send the user straight to the form.
+  if (employee.mustChangePassword) return <Navigate to="/change-password" replace />;
 
   return (
     <div className="layout">
@@ -43,6 +46,7 @@ export default function Layout() {
         <div className="user-box">
           <div>{employee.name}</div>
           <div className="role">{ROLE_LABELS[employee.role]}</div>
+          <NavLink to="/change-password">Changer mon mot de passe</NavLink>
           <button onClick={logout}>Déconnexion</button>
         </div>
       </aside>

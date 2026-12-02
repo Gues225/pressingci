@@ -12,6 +12,7 @@ import Stock from "./pages/Stock";
 import Expenses from "./pages/Expenses";
 import Export from "./pages/Export";
 import Journal from "./pages/Journal";
+import ChangePassword from "./pages/ChangePassword";
 
 export default function App() {
   return (
@@ -20,6 +21,7 @@ export default function App() {
         <ToastProvider>
           <Routes>
             <Route path="/login" element={<Login />} />
+            <Route path="/change-password" element={<ChangePassword />} />
             <Route element={<Layout />}>
               <Route path="/" element={<Dashboard />} />
               <Route path="/clients" element={<Clients />} />

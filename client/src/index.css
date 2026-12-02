@@ -74,6 +74,21 @@ input, select {
   margin: 8px 0;
 }
 
+.hint {
+  color: var(--text);
+  font-size: 12px;
+  margin: 0;
+}
+
+.link-button {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: 13px;
+  text-align: left;
+}
+
 /* Login */
 .login-page {
   min-height: 100svh;

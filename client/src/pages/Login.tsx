@@ -6,12 +6,14 @@ import { ApiError } from "../api";
 
 export default function Login() {
   const { login, employee, loading, initializing } = useAuth();
-  const [email, setEmail] = useState("admin@pressing.local");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   if (initializing) return null;
-  if (employee) return <Navigate to="/" replace />;
+  if (employee) {
+    return <Navigate to={employee.mustChangePassword ? "/change-password" : "/"} replace />;
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();

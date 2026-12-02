@@ -7,6 +7,7 @@ interface AuthContextValue {
   employee: Employee | null;
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   loading: boolean;
   initializing: boolean;
 }
@@ -49,12 +50,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     api("/auth/logout", { method: "POST" }).catch(() => undefined);
   }
 
+  async function changePassword(currentPassword: string, newPassword: string) {
+    await api("/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    setEmployee((current) =>
+      current ? { ...current, mustChangePassword: false } : current
+    );
+  }
+
   useEffect(() => {
     function handleUnauthorized() {
       setEmployee(null);
     }
+    // The server refuses every route but the recovery ones while the flag is
+    // set; mirror that state locally so the router can redirect instead of
+    // leaving the user on a page that can't load.
+    function handlePasswordChangeRequired() {
+      setEmployee((current) =>
+        current ? { ...current, mustChangePassword: true } : current
+      );
+    }
     window.addEventListener("auth:unauthorized", handleUnauthorized);
-    return () => window.removeEventListener("auth:unauthorized", handleUnauthorized);
+    window.addEventListener("auth:password-change-required", handlePasswordChangeRequired);
+    return () => {
+      window.removeEventListener("auth:unauthorized", handleUnauthorized);
+      window.removeEventListener("auth:password-change-required", handlePasswordChangeRequired);
+    };
   }, []);
 
   useEffect(() => {
@@ -78,7 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [employee]);
 
   return (
-    <AuthContext.Provider value={{ employee, login, logout, loading, initializing }}>
+    <AuthContext.Provider value={{ employee, login, logout, changePassword, loading, initializing }}>
       {children}
     </AuthContext.Provider>
   );
