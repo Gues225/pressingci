@@ -5,6 +5,8 @@ on:
     branches: [main, master]
   pull_request:
 
+# Actions are pinned to commit SHAs rather than tags: a tag can be moved to
+# point at new (possibly compromised) code, a SHA cannot.
 jobs:
   server:
     name: Server (lint, test, build)
@@ -13,9 +15,9 @@ jobs:
       run:
         working-directory: server
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -38,6 +40,11 @@ jobs:
 
       - run: npm run build
 
+      # Fails the build on any high/critical advisory in the production or
+      # dev dependency tree. Keeps a vulnerable lockfile from merging even
+      # when Dependabot's PR is ignored.
+      - run: npm audit --audit-level=high
+
   client:
     name: Client (lint, test, build)
     runs-on: ubuntu-latest
@@ -45,9 +52,9 @@ jobs:
       run:
         working-directory: client
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -57,3 +64,4 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      - run: npm audit --audit-level=high

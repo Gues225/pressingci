@@ -2,7 +2,8 @@
 **/dist
 server/dev.db
 server/dev.db-journal
-server/tests/test.db
+server/tests
+server/vitest.config.ts
 **/.env
 .git
 .github
