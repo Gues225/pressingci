@@ -24,7 +24,7 @@ describe("/api/employees", () => {
     const res = await request(app)
       .post("/api/employees")
       .set("Authorization", `Bearer ${token}`)
-      .send({ name: "Nouvelle Recrue", email: "recrue@example.com", password: "secret123", role: "CAISSIER" });
+      .send({ name: "Nouvelle Recrue", email: "recrue@example.com", password: "recrue-password-1", role: "CAISSIER" });
 
     expect(res.status).toBe(201);
     expect(res.body.email).toBe("recrue@example.com");

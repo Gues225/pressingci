@@ -24,6 +24,7 @@ model Employee {
   passwordHash        String
   role                String    @default("CAISSIER")
   active              Boolean   @default(true)
+  mustChangePassword  Boolean   @default(false)
   failedLoginAttempts Int       @default(0)
   lockedUntil         DateTime?
   createdAt           DateTime  @default(now())

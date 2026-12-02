@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "../prisma";
 import { authenticate, authorize } from "../middleware/auth";
 import { logActivity } from "../activityLog";
+import { passwordSchema as strongPasswordSchema } from "../password";
 
 const router = Router();
 router.use(authenticate, authorize("ADMIN"));
@@ -11,7 +12,7 @@ router.use(authenticate, authorize("ADMIN"));
 const employeeSchema = z.object({
   name: z.string().min(1),
   email: z.string().email(),
-  password: z.string().min(6),
+  password: strongPasswordSchema,
   role: z.enum(["ADMIN", "GERANT", "CAISSIER"]),
 });
 
@@ -42,19 +43,26 @@ router.post("/", async (req, res) => {
   res.status(201).json(employee);
 });
 
-const passwordSchema = z.object({ password: z.string().min(6) });
+const resetPasswordSchema = z.object({ password: strongPasswordSchema });
 
 router.put("/:id/password", async (req, res) => {
-  const parsed = passwordSchema.safeParse(req.body);
+  const parsed = resetPasswordSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
   const passwordHash = await bcrypt.hash(parsed.data.password, 10);
   // A password reset means "whoever is currently logged in as this
   // employee shouldn't be assumed to still be them" — revoke every active
-  // session so all devices are forced back to the login screen.
+  // session so all devices are forced back to the login screen. The admin
+  // chose this password, so force the employee to replace it with one only
+  // they know before doing anything else.
   const [target] = await prisma.$transaction([
     prisma.employee.update({
       where: { id: req.params.id },
-      data: { passwordHash, failedLoginAttempts: 0, lockedUntil: null },
+      data: {
+        passwordHash,
+        mustChangePassword: true,
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+      },
     }),
     prisma.session.deleteMany({ where: { employeeId: req.params.id } }),
   ]);
@@ -68,8 +76,12 @@ router.put("/:id/password", async (req, res) => {
   res.status(204).send();
 });
 
+const activeSchema = z.object({ active: z.boolean() });
+
 router.put("/:id/active", async (req, res) => {
-  const active = Boolean(req.body?.active);
+  const parsed = activeSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  const { active } = parsed.data;
   const [employee] = await prisma.$transaction([
     prisma.employee.update({
       where: { id: req.params.id },

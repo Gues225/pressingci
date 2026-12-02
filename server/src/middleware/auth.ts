@@ -4,7 +4,19 @@ import { prisma } from "../prisma";
 
 export type Role = "ADMIN" | "GERANT" | "CAISSIER";
 
-export const SESSION_COOKIE = "pressing_session";
+// __Host- forces Secure + Path=/ + no Domain, which locks the cookie to this
+// exact origin and blocks a subdomain from overwriting it. It cannot be used
+// over plain http://localhost in dev, hence the environment split.
+export const SESSION_COOKIE =
+  process.env.NODE_ENV === "production" ? "__Host-pressing_session" : "pressing_session";
+
+// Routes an employee with a pending mandatory password change is still
+// allowed to hit: they need to read who they are, log out, or change it.
+const PASSWORD_CHANGE_ALLOWED_PATHS = new Set([
+  "/api/auth/me",
+  "/api/auth/logout",
+  "/api/auth/change-password",
+]);
 
 export interface AuthPayload {
   id: string;
@@ -12,6 +24,7 @@ export interface AuthPayload {
   name: string;
   email: string;
   active: boolean;
+  mustChangePassword: boolean;
 }
 
 interface SessionTokenPayload {
@@ -70,7 +83,21 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
       name: session.employee.name,
       email: session.employee.email,
       active: session.employee.active,
+      mustChangePassword: session.employee.mustChangePassword,
     };
+
+    // A seeded/admin-reset account must not be usable until its password is
+    // changed — otherwise a publicly documented default credential is a
+    // full admin session. Everything except the three recovery routes is
+    // blocked until the flag clears.
+    const pathname = req.originalUrl.split("?")[0];
+    if (req.auth.mustChangePassword && !PASSWORD_CHANGE_ALLOWED_PATHS.has(pathname)) {
+      return res.status(403).json({
+        error: "Vous devez changer votre mot de passe avant de continuer.",
+        code: "PASSWORD_CHANGE_REQUIRED",
+      });
+    }
+
     next();
   } catch (err) {
     next(err);

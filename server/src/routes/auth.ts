@@ -6,6 +6,7 @@ import { z } from "zod";
 import { prisma } from "../prisma";
 import { authenticate, SESSION_COOKIE } from "../middleware/auth";
 import { logActivity } from "../activityLog";
+import { loginPasswordSchema, passwordSchema } from "../password";
 
 const router = Router();
 
@@ -26,13 +27,17 @@ const loginRateLimit = rateLimit({
 
 const loginSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(1),
+  password: loginPasswordSchema,
 });
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_MINUTES = 15;
 const SESSION_LIFETIME = "12h";
 const SESSION_LIFETIME_MS = 12 * 60 * 60 * 1000;
+
+// Compared against when the email is unknown, so an attacker can't tell
+// "no such account" from "wrong password" by measuring response time.
+const DUMMY_PASSWORD_HASH = "$2a$10$E/gRcKXYLlzjfyGePqnVLO6YEJTNd3usKJN2g9ZXGiD5tLuWsDdWS";
 
 function cookieOptions() {
   return {
@@ -57,9 +62,11 @@ router.post("/login", loginRateLimit, async (req, res) => {
   const { email, password } = parsed.data;
 
   const employee = await prisma.employee.findUnique({ where: { email } });
-  if (!employee || !employee.active) {
+  if (!employee) {
+    // Burn the same bcrypt time as a real check before answering.
+    await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
     await logActivity({
-      employeeId: employee?.id,
+      employeeId: null,
       action: "LOGIN_FAILED",
       entityType: "Auth",
       details: `Email: ${email}`,
@@ -81,7 +88,7 @@ router.post("/login", loginRateLimit, async (req, res) => {
   }
 
   const valid = await bcrypt.compare(password, employee.passwordHash);
-  if (!valid) {
+  if (!employee.active || !valid) {
     const attempts = employee.failedLoginAttempts + 1;
     const locked = attempts >= MAX_FAILED_ATTEMPTS;
     await prisma.employee.update({
@@ -132,6 +139,7 @@ router.post("/login", loginRateLimit, async (req, res) => {
       role: employee.role,
       email: employee.email,
       active: employee.active,
+      mustChangePassword: employee.mustChangePassword,
     },
   });
 });
@@ -147,6 +155,58 @@ router.post("/logout", authenticate, async (req, res) => {
 
 router.get("/me", authenticate, (req, res) => {
   res.json(req.auth);
+});
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: passwordSchema,
+});
+
+// Self-service password change. This is the only way out of the
+// mustChangePassword gate on a freshly seeded or admin-reset account, so it
+// must stay reachable while that flag is set (see PASSWORD_CHANGE_ALLOWED_PATHS).
+router.post("/change-password", authenticate, async (req, res) => {
+  const parsed = changePasswordSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+
+  const employee = await prisma.employee.findUnique({ where: { id: req.auth!.id } });
+  if (!employee) return res.status(401).json({ error: "Session invalide" });
+
+  const valid = await bcrypt.compare(parsed.data.currentPassword, employee.passwordHash);
+  if (!valid) {
+    return res.status(400).json({ error: "Mot de passe actuel incorrect" });
+  }
+  if (parsed.data.currentPassword === parsed.data.newPassword) {
+    return res.status(400).json({ error: "Le nouveau mot de passe doit être différent" });
+  }
+
+  const passwordHash = await bcrypt.hash(parsed.data.newPassword, 10);
+  await prisma.$transaction([
+    prisma.employee.update({
+      where: { id: employee.id },
+      data: {
+        passwordHash,
+        mustChangePassword: false,
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+      },
+    }),
+    // Revoke every other device, keep the current session alive so the user
+    // isn't bounced back to the login screen right after changing it.
+    prisma.session.deleteMany({
+      where: { employeeId: employee.id, id: { not: req.sessionId! } },
+    }),
+  ]);
+
+  await logActivity({
+    employeeId: employee.id,
+    action: "EMPLOYEE_PASSWORD_CHANGED",
+    entityType: "Auth",
+    entityId: employee.id,
+    details: employee.name,
+  });
+
+  res.status(204).send();
 });
 
 export default router;

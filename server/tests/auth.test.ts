@@ -169,3 +169,42 @@ describe("session revocation via employee management", () => {
     ).toBe(401);
   });
 });
+
+describe("mandatory password change", () => {
+  it("blocks every business route until the provisional password is replaced", async () => {
+    const { employee, token } = await createEmployee("ADMIN", "provisional-password");
+    await prisma.employee.update({
+      where: { id: employee.id },
+      data: { mustChangePassword: true },
+    });
+
+    // /auth/me stays reachable so the SPA can find out why it's blocked.
+    const me = await request(app).get("/api/auth/me").set("Authorization", `Bearer ${token}`);
+    expect(me.status).toBe(200);
+    expect(me.body.mustChangePassword).toBe(true);
+
+    const blocked = await request(app).get("/api/clients").set("Authorization", `Bearer ${token}`);
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.code).toBe("PASSWORD_CHANGE_REQUIRED");
+
+    const changed = await request(app)
+      .post("/api/auth/change-password")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ currentPassword: "provisional-password", newPassword: "a-real-personal-password" });
+    expect(changed.status).toBe(204);
+
+    const nowAllowed = await request(app).get("/api/clients").set("Authorization", `Bearer ${token}`);
+    expect(nowAllowed.status).toBe(200);
+  });
+
+  it("rejects a change with the wrong current password", async () => {
+    const { token } = await createEmployee("ADMIN", "provisional-password");
+
+    const res = await request(app)
+      .post("/api/auth/change-password")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ currentPassword: "not-the-right-one", newPassword: "a-real-personal-password" });
+
+    expect(res.status).toBe(400);
+  });
+});
