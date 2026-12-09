@@ -1,0 +1,6 @@
+# The Vercel project is rooted at client/ (see vercel.json).
+# Tests are not part of the deployed static site.
+tests/
+.vscode/
+.idea/
+*.log

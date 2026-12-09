@@ -108,4 +108,26 @@ Le dépôt contient un `Dockerfile` (multi-stage : build du client, puis build+r
 
 9. Se connecter à `https://<votre-domaine>` avec `ADMIN_EMAIL` / `ADMIN_PASSWORD`. L'application impose immédiatement le choix d'un mot de passe personnel avant d'accéder aux données.
 
+### Frontend sur Vercel, API sur Railway
+
+Vercel ne peut pas héberger l'API telle quelle : une fonction serverless n'a pas de disque inscriptible permanent, alors que `DATABASE_URL` pointe vers un fichier SQLite. Un déploiement « tout Vercel » perdrait les données à chaque invocation. La répartition supportée est donc **SPA statique sur Vercel + API Express sur Railway**, avec une réécriture `/api/*` faite par Vercel côté serveur (`vercel.json`) :
+
+```
+navigateur ──HTTPS──> pressingci.vercel.app ──/api/*──> <api>.up.railway.app
+                      (fichiers statiques)              (Express + SQLite + volume)
+```
+
+Le navigateur ne voit qu'une seule origine, donc le cookie `__Host-pressing_session`, l'absence de CORS et `SameSite=Lax` fonctionnent exactement comme en déploiement monolithique.
+
+1. **Déployer d'abord l'API** en suivant la section Railway ci-dessus, et noter son domaine (`https://<projet>.up.railway.app`).
+2. **Renseigner ce domaine dans `vercel.json`**, à la place de `https://api-a-remplacer.up.railway.app` (il n'y a pas de variable d'environnement dans une destination de réécriture Vercel : la valeur est écrite en dur dans le fichier).
+3. **Déployer** le client :
+
+   ```bash
+   npx vercel --prod
+   ```
+
+   Le projet Vercel est configuré en `vercel.json` : `npm --prefix client ci`, `npm --prefix client run build`, sortie `client/dist`, repli SPA vers `index.html` pour les routes React Router, et en-têtes de sécurité (CSP identique à celle de `helmet`, HSTS, `X-Frame-Options: DENY`) puisque Vercel sert le HTML et non plus Express.
+4. **Mettre à jour le HTTPS de l'API** : ajouter `TRUST_PROXY=1` côté Railway (déjà la valeur par défaut en production) pour que le cookie `Secure` et le rate-limit voient le bon protocole. Si le rate-limit global regroupe tous les visiteurs derrière une même IP, augmenter `TRUST_PROXY` d'un cran (Vercel ajoute un saut dans `X-Forwarded-For`).
+
 Voir [CLAUDE.md](CLAUDE.md) pour le détail de l'architecture, des commandes disponibles et des conventions du projet.
