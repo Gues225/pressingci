@@ -39,7 +39,7 @@
     "@types/pdfkit": "^0.17.6",
     "@types/supertest": "^7.2.1",
     "supertest": "^7.2.2",
-    "typescript": "^5.5.4",
+    "typescript": "^7.0.2",
     "vitest": "^4.1.10"
   },
   "allowScripts": {
