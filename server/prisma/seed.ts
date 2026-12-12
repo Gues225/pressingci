@@ -1,3 +1,9 @@
+// `npm run seed` is documented as a local command run straight from the repo
+// (see README "First-time setup"), so it has to load server/.env itself: tsx
+// does not, unlike src/index.ts which imports this same module. In the
+// container the platform supplies the variables, and dotenv never overrides
+// an already-defined variable, so this stays a no-op there.
+import "dotenv/config";
 import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
 import { PASSWORD_MIN_LENGTH } from "../src/password";
