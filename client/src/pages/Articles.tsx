@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth/AuthContext";
@@ -35,6 +35,17 @@ export default function Articles() {
   const [stockItems, setStockItems] = useState<StockItem[]>([]);
   const [recipeError, setRecipeError] = useState<string | null>(null);
   const [recipeLoading, setRecipeLoading] = useState(false);
+  const recipeDialogRef = useRef<HTMLDialogElement>(null);
+
+  // Native modal: the browser handles focus containment, Esc and focus return.
+  // `closedby=any` adds click-outside dismissal where supported (progressive
+  // enhancement; Esc already works everywhere).
+  useEffect(() => {
+    const dialog = recipeDialogRef.current;
+    if (!recipeArticle || !dialog || dialog.open) return;
+    dialog.setAttribute("closedby", "any");
+    dialog.showModal();
+  }, [recipeArticle]);
 
   const { sorted, toggleSort, sortIndicator } = useSortableData(articles);
 
@@ -147,7 +158,7 @@ export default function Articles() {
         method: "PUT",
         body: JSON.stringify({ lines }),
       });
-      setRecipeArticle(null);
+      recipeDialogRef.current?.close();
       showToast("Recette enregistrée");
     } catch (err) {
       setRecipeError(err instanceof ApiError ? err.message : "Impossible d'enregistrer la recette");
@@ -272,13 +283,12 @@ export default function Articles() {
       </table>
 
       {recipeArticle && (
-        <div className="modal-backdrop" onClick={() => setRecipeArticle(null)}>
-          <div
-            className="modal history-modal"
-            role="dialog"
-            aria-labelledby="recipe-title"
-            onClick={(e) => e.stopPropagation()}
-          >
+        <dialog
+          ref={recipeDialogRef}
+          className="modal history-modal"
+          aria-labelledby="recipe-title"
+          onClose={() => setRecipeArticle(null)}
+        >
             <h3 id="recipe-title">Recette — {recipeArticle.name}</h3>
             <p className="hint">
               Produits consommés pour traiter une unité de cet article. Ils sont déduits du stock
@@ -332,7 +342,7 @@ export default function Articles() {
 
             {recipeError && <p className="error">{recipeError}</p>}
             <div className="modal-actions">
-              <button type="button" onClick={() => setRecipeArticle(null)}>
+              <button type="button" onClick={() => recipeDialogRef.current?.close()}>
                 Fermer
               </button>
               {canEditRecipe && (
@@ -341,8 +351,7 @@ export default function Articles() {
                 </button>
               )}
             </div>
-          </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

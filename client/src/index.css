@@ -401,6 +401,24 @@ tr:last-child td {
   gap: 8px;
 }
 
+/* Native <dialog> modals: the browser owns the backdrop, focus containment
+   and Esc handling, so only the look has to match .modal. `.modal` sets
+   display:flex, which would defeat the browser's closed-state rule, hence
+   the explicit :not([open]) reset. */
+dialog.modal {
+  border: none;
+  color: var(--text);
+  margin: auto;
+}
+
+dialog.modal:not([open]) {
+  display: none;
+}
+
+dialog.modal::backdrop {
+  background: rgba(0, 0, 0, 0.4);
+}
+
 /* Toasts */
 .toast-stack {
   position: fixed;
