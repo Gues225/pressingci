@@ -3,8 +3,13 @@ import { prisma } from "../src/prisma";
 
 beforeEach(async () => {
   await prisma.payment.deleteMany();
+  // Payments point at a drawer session; delete them first or the session
+  // delete hits the foreign key.
+  await prisma.cashSession.deleteMany();
   await prisma.orderItem.deleteMany();
   await prisma.order.deleteMany();
+  // Recipe lines reference both the article and a stock item.
+  await prisma.articleProduct.deleteMany();
   await prisma.article.deleteMany();
   await prisma.client.deleteMany();
   await prisma.stockMovement.deleteMany();

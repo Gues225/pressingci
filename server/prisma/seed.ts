@@ -104,6 +104,68 @@ async function main() {
     }
   }
   console.log("Articles de démonstration créés.");
+
+  const stockItems = [
+    { name: "Lessive liquide", unit: "L", quantity: 20, minThreshold: 5 },
+    { name: "Détachant", unit: "L", quantity: 5, minThreshold: 1 },
+    { name: "Housse plastique", unit: "pièce", quantity: 200, minThreshold: 50 },
+  ];
+  for (const item of stockItems) {
+    const existing = await prisma.stockItem.findFirst({
+      where: { name: item.name, shopId: defaultShop.id },
+    });
+    if (!existing) {
+      await prisma.stockItem.create({ data: { ...item, shopId: defaultShop.id } });
+    }
+  }
+  console.log("Produits de démonstration créés.");
+
+  // Treatment recipes: what one unit of an article consumes. Small quantities
+  // on purpose — a few demo orders must not drain the demo stock.
+  const recipes: { article: string; products: { name: string; quantity: number }[] }[] = [
+    {
+      article: "Chemise",
+      products: [
+        { name: "Lessive liquide", quantity: 0.02 },
+        { name: "Housse plastique", quantity: 1 },
+      ],
+    },
+    {
+      article: "Couverture",
+      products: [{ name: "Lessive liquide", quantity: 0.1 }],
+    },
+    {
+      article: "Costume 2 pièces",
+      products: [
+        { name: "Détachant", quantity: 0.05 },
+        { name: "Housse plastique", quantity: 1 },
+      ],
+    },
+  ];
+  for (const recipe of recipes) {
+    const article = await prisma.article.findFirst({
+      where: { name: recipe.article, shopId: defaultShop.id },
+    });
+    if (!article) continue;
+    // Never overwrite a recipe the owner edited in the app.
+    const existing = await prisma.articleProduct.count({ where: { articleId: article.id } });
+    if (existing > 0) continue;
+    for (const line of recipe.products) {
+      const stockItem = await prisma.stockItem.findFirst({
+        where: { name: line.name, shopId: defaultShop.id },
+      });
+      if (!stockItem) continue;
+      await prisma.articleProduct.create({
+        data: {
+          shopId: defaultShop.id,
+          articleId: article.id,
+          stockItemId: stockItem.id,
+          quantity: line.quantity,
+        },
+      });
+    }
+  }
+  console.log("Recettes de démonstration créées.");
 }
 
 main()

@@ -65,6 +65,7 @@ export default function Layout() {
           <NavLink to="/articles">Articles</NavLink>
           <NavLink to="/stock">Stock</NavLink>
           <NavLink to="/depenses">Dépenses</NavLink>
+          <NavLink to="/caisse">Caisse</NavLink>
           {(employee.role === "ADMIN" || employee.role === "GERANT") && (
             <NavLink to="/export">Export</NavLink>
           )}

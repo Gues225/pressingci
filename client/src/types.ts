@@ -81,6 +81,30 @@ export interface Article {
   active: boolean;
 }
 
+/**
+ * One line of an article's treatment recipe: how much of a stock item
+ * (detergent, hanger...) treating one unit of the article consumes.
+ */
+export interface ArticleProductLine {
+  id: string;
+  shopId: string;
+  articleId: string;
+  stockItemId: string;
+  quantity: number;
+  stockItem: {
+    id: string;
+    name: string;
+    unit: string;
+    quantity: number;
+    active: boolean;
+  };
+}
+
+export interface ArticleRecipe {
+  article: { id: string; name: string };
+  lines: ArticleProductLine[];
+}
+
 export interface OrderItem {
   id: string;
   articleId: string;
@@ -94,7 +118,46 @@ export interface Payment {
   orderId: string;
   amount: number;
   method: PaymentMethod;
+  /** Drawer session the payment was taken in, if one was open. */
+  cashSessionId?: string | null;
   createdAt: string;
+}
+
+export interface CashTotals {
+  byMethod: Record<PaymentMethod, number>;
+  total: number;
+  count: number;
+}
+
+export interface CashPaymentLine extends Payment {
+  order?: { id: string; reference: string; client: { name: string } };
+}
+
+export interface CashSession {
+  id: string;
+  shopId: string;
+  employeeId: string;
+  employee: { id: string; name: string };
+  openedAt: string;
+  closedAt: string | null;
+  openingFloat: number;
+  countedCash: number | null;
+  note: string | null;
+  payments?: CashPaymentLine[];
+}
+
+/** Response of GET /cash/current: the open drawer (if any) plus today. */
+export interface CashCurrent {
+  session: CashSession | null;
+  sessionTotals: CashTotals | null;
+  expectedCash: number | null;
+  today: CashTotals & { payments: CashPaymentLine[] };
+}
+
+export interface CashSessionEntry extends CashSession {
+  totals: CashTotals;
+  expectedCash: number;
+  difference: number | null;
 }
 
 export interface Order {
@@ -108,6 +171,8 @@ export interface Order {
   items: OrderItem[];
   payments: Payment[];
   dueDate?: string | null;
+  /** Set once the treatment products have been deducted from stock. */
+  stockConsumedAt?: string | null;
   createdAt: string;
 }
 
@@ -179,6 +244,7 @@ export const ACTIVITY_ENTITY_TYPES = [
   "Employee",
   "Expense",
   "Shop",
+  "CashSession",
 ] as const;
 
 export const ACTIVITY_ENTITY_LABELS: Record<string, string> = {
@@ -190,6 +256,7 @@ export const ACTIVITY_ENTITY_LABELS: Record<string, string> = {
   Employee: "Employé",
   Expense: "Dépense",
   Shop: "Laverie",
+  CashSession: "Caisse",
 };
 
 export const ACTIVITY_ACTION_LABELS: Record<string, string> = {
@@ -205,10 +272,14 @@ export const ACTIVITY_ACTION_LABELS: Record<string, string> = {
   ARTICLE_UPDATED: "Article modifié",
   ARTICLE_REACTIVATED: "Article réactivé",
   ARTICLE_DEACTIVATED: "Article désactivé",
+  ARTICLE_RECIPE_UPDATED: "Recette produits modifiée",
   ORDER_CREATED: "Commande créée",
   ORDER_UPDATED: "Commande modifiée",
   ORDER_STATUS_CHANGED: "Statut de commande changé",
+  ORDER_PRODUCTS_CONSUMED: "Produits déduits du stock",
   PAYMENT_RECORDED: "Paiement enregistré",
+  CASH_OPENED: "Caisse ouverte",
+  CASH_CLOSED: "Caisse clôturée",
   EMPLOYEE_CREATED: "Employé créé",
   EMPLOYEE_PASSWORD_RESET: "Mot de passe réinitialisé",
   EMPLOYEE_ACTIVATED: "Employé activé",

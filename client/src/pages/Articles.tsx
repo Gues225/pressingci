@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { useAuth } from "../auth/AuthContext";
-import type { Article, ArticleCategory } from "../types";
+import type { Article, ArticleCategory, ArticleRecipe, StockItem } from "../types";
 import { ARTICLE_CATEGORIES } from "../types";
 import { useToast } from "../components/ToastContext";
 import { useSortableData } from "../useSortableData";
@@ -17,8 +17,9 @@ export default function Articles() {
   const { showToast } = useToast();
   // Same article name can exist in two laveries at a different price; the
   // owner needs to see which laverie each row belongs to.
-  const { activeShopId, shopName } = useAuth();
+  const { activeShopId, shopName, employee } = useAuth();
   const showShopColumn = !activeShopId;
+  const canEditRecipe = employee?.role === "ADMIN" || employee?.role === "GERANT";
   const [articles, setArticles] = useState<Article[]>([]);
   const [name, setName] = useState("");
   const [category, setCategory] = useState<ArticleCategory | "">("");
@@ -27,6 +28,13 @@ export default function Articles() {
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<ArticleDraft>({ name: "", category: "", price: "" });
+
+  // Recipe editor: which consumables treating one unit of the article uses.
+  const [recipeArticle, setRecipeArticle] = useState<Article | null>(null);
+  const [recipeLines, setRecipeLines] = useState<{ stockItemId: string; quantity: string }[]>([]);
+  const [stockItems, setStockItems] = useState<StockItem[]>([]);
+  const [recipeError, setRecipeError] = useState<string | null>(null);
+  const [recipeLoading, setRecipeLoading] = useState(false);
 
   const { sorted, toggleSort, sortIndicator } = useSortableData(articles);
 
@@ -91,6 +99,66 @@ export default function Articles() {
       showToast("Action impossible", "error");
     }
   }
+
+  async function openRecipe(article: Article) {
+    setRecipeArticle(article);
+    setRecipeError(null);
+    setRecipeLoading(true);
+    setRecipeLines([]);
+    try {
+      const [recipe, items] = await Promise.all([
+        api<ArticleRecipe>(`/articles/${article.id}/products`),
+        api<StockItem[]>("/stock"),
+      ]);
+      setStockItems(items);
+      setRecipeLines(
+        recipe.lines.map((line) => ({
+          stockItemId: line.stockItemId,
+          quantity: String(line.quantity),
+        }))
+      );
+    } catch (err) {
+      setRecipeError(err instanceof ApiError ? err.message : "Impossible de charger la recette");
+    } finally {
+      setRecipeLoading(false);
+    }
+  }
+
+  function updateRecipeLine(index: number, patch: Partial<{ stockItemId: string; quantity: string }>) {
+    setRecipeLines((prev) => prev.map((line, i) => (i === index ? { ...line, ...patch } : line)));
+  }
+
+  function addRecipeLine() {
+    setRecipeLines((prev) => [...prev, { stockItemId: "", quantity: "1" }]);
+  }
+
+  function removeRecipeLine(index: number) {
+    setRecipeLines((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  async function saveRecipe() {
+    if (!recipeArticle) return;
+    setRecipeError(null);
+    const lines = recipeLines
+      .filter((line) => line.stockItemId && Number(line.quantity) > 0)
+      .map((line) => ({ stockItemId: line.stockItemId, quantity: Number(line.quantity) }));
+    try {
+      await api(`/articles/${recipeArticle.id}/products`, {
+        method: "PUT",
+        body: JSON.stringify({ lines }),
+      });
+      setRecipeArticle(null);
+      showToast("Recette enregistrée");
+    } catch (err) {
+      setRecipeError(err instanceof ApiError ? err.message : "Impossible d'enregistrer la recette");
+    }
+  }
+
+  // Only the consumables of the article's own laverie can go into its recipe:
+  // the server refuses a foreign stock item, so don't even offer it.
+  const recipeStockItems = recipeArticle
+    ? stockItems.filter((item) => item.shopId === recipeArticle.shopId)
+    : [];
 
   return (
     <div>
@@ -190,6 +258,9 @@ export default function Articles() {
                   <button type="button" onClick={() => startEdit(a)}>
                     Modifier
                   </button>
+                  <button type="button" onClick={() => openRecipe(a)}>
+                    Recette
+                  </button>
                   <button type="button" onClick={() => toggleActive(a)}>
                     {a.active ? "Désactiver" : "Réactiver"}
                   </button>
@@ -199,6 +270,80 @@ export default function Articles() {
           )}
         </tbody>
       </table>
+
+      {recipeArticle && (
+        <div className="modal-backdrop" onClick={() => setRecipeArticle(null)}>
+          <div
+            className="modal history-modal"
+            role="dialog"
+            aria-labelledby="recipe-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 id="recipe-title">Recette — {recipeArticle.name}</h3>
+            <p className="hint">
+              Produits consommés pour traiter une unité de cet article. Ils sont déduits du stock
+              de la laverie via « Déduire stock » sur la commande.
+            </p>
+
+            {recipeLoading ? (
+              <p>Chargement...</p>
+            ) : (
+              <>
+                {recipeLines.map((line, index) => (
+                  <div className="order-item-row" key={index}>
+                    <select
+                      value={line.stockItemId}
+                      onChange={(e) => updateRecipeLine(index, { stockItemId: e.target.value })}
+                      disabled={!canEditRecipe}
+                    >
+                      <option value="">Produit</option>
+                      {recipeStockItems.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name} ({item.quantity} {item.unit} en stock)
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.001"
+                      value={line.quantity}
+                      onChange={(e) => updateRecipeLine(index, { quantity: e.target.value })}
+                      disabled={!canEditRecipe}
+                      aria-label="Quantité consommée"
+                    />
+                    {canEditRecipe && (
+                      <button type="button" onClick={() => removeRecipeLine(index)} aria-label="Retirer">
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {recipeLines.length === 0 && (
+                  <p>Aucun produit dans la recette : la commande ne déduira rien du stock.</p>
+                )}
+                {canEditRecipe && (
+                  <button type="button" onClick={addRecipeLine}>
+                    + Ajouter un produit
+                  </button>
+                )}
+              </>
+            )}
+
+            {recipeError && <p className="error">{recipeError}</p>}
+            <div className="modal-actions">
+              <button type="button" onClick={() => setRecipeArticle(null)}>
+                Fermer
+              </button>
+              {canEditRecipe && (
+                <button type="button" className="primary" onClick={saveRecipe}>
+                  Enregistrer
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

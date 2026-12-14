@@ -461,4 +461,126 @@ router.patch("/:id/status", async (req, res) => {
   res.json(order);
 });
 
+class ConsumeError extends Error {
+  constructor(
+    public status: number,
+    message: string
+  ) {
+    super(message);
+  }
+}
+
+// Deducts the treatment products for every article of the order from the
+// shop's stock, using the recipes defined in the Articles screen. Stock only
+// ever changes through StockMovement — this creates one SORTIE per product,
+// notes the order reference, and stamps Order.stockConsumedAt so a second
+// click cannot double-deduct. Refuses (409) if there is nothing to consume,
+// and (400) if a product would go negative rather than silently letting the
+// balance drift below zero.
+router.post("/:id/consume", authorize("ADMIN", "GERANT"), async (req, res) => {
+  const order = await prisma.order.findFirst({
+    where: { id: req.params.id, ...shopFilter(req) },
+    include: {
+      items: {
+        include: {
+          article: {
+            include: {
+              products: { include: { stockItem: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+  if (!order) return res.status(404).json({ error: "Commande introuvable" });
+  if (order.status === "ANNULE") {
+    return res.status(409).json({ error: "Impossible de consommer les produits d'une commande annulée" });
+  }
+  if (order.stockConsumedAt) {
+    return res
+      .status(409)
+      .json({ error: "Les produits de cette commande ont déjà été déduits du stock" });
+  }
+
+  // Several garments of the same order can share a product (two chemises use
+  // the same detergent): aggregate first so the stock check sees the total.
+  const needed = new Map<string, { name: string; unit: string; quantity: number }>();
+  for (const item of order.items) {
+    for (const line of item.article.products) {
+      const current = needed.get(line.stockItemId);
+      const quantity = line.quantity * item.quantity;
+      if (current) current.quantity += quantity;
+      else {
+        needed.set(line.stockItemId, {
+          name: line.stockItem.name,
+          unit: line.stockItem.unit,
+          quantity,
+        });
+      }
+    }
+  }
+  if (needed.size === 0) {
+    return res.status(409).json({
+      error: "Aucune recette produit n'est définie pour les articles de cette commande",
+    });
+  }
+
+  let movements;
+  try {
+    movements = await prisma.$transaction(async (tx) => {
+      const created = [];
+      for (const [stockItemId, info] of needed) {
+        // Re-read inside the transaction so the check and the decrement are
+        // one atomic step per product.
+        const stockItem = await tx.stockItem.findFirst({
+          where: { id: stockItemId, shopId: order.shopId },
+        });
+        if (!stockItem) throw new ConsumeError(400, `Produit introuvable : ${info.name}`);
+        const quantity = Number(info.quantity.toFixed(3));
+        if (stockItem.quantity + 1e-9 < quantity) {
+          throw new ConsumeError(
+            400,
+            `Stock insuffisant pour ${stockItem.name} : ${stockItem.quantity} ${stockItem.unit} en stock, ${quantity} ${stockItem.unit} requis`
+          );
+        }
+        await tx.stockItem.update({
+          where: { id: stockItem.id },
+          data: { quantity: { decrement: quantity } },
+        });
+        created.push(
+          await tx.stockMovement.create({
+            data: {
+              stockItemId: stockItem.id,
+              type: "SORTIE",
+              quantity,
+              note: `Commande ${order.reference}`,
+              employeeId: req.auth!.id,
+            },
+            include: { stockItem: { select: { id: true, name: true, unit: true } } },
+          })
+        );
+      }
+      await tx.order.update({
+        where: { id: order.id },
+        data: { stockConsumedAt: new Date() },
+      });
+      return created;
+    });
+  } catch (err) {
+    if (err instanceof ConsumeError) return res.status(err.status).json({ error: err.message });
+    throw err;
+  }
+
+  await logActivity({
+    employeeId: req.auth!.id,
+    shopId: order.shopId,
+    action: "ORDER_PRODUCTS_CONSUMED",
+    entityType: "Order",
+    entityId: order.id,
+    details: `${order.reference}: ${movements.map((m) => `${m.stockItem.name} ×${m.quantity}`).join(", ")}`,
+  });
+
+  res.json({ orderId: order.id, stockConsumedAt: new Date(), movements });
+});
+
 export default router;

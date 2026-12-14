@@ -40,6 +40,8 @@ model Shop {
   stockItems   StockItem[]
   expenses     Expense[]
   activityLogs ActivityLog[]
+  cashSessions CashSession[]
+  articleProducts ArticleProduct[]
 }
 
 model Employee {
@@ -61,6 +63,7 @@ model Employee {
   expenses       Expense[]
   sessions       Session[]
   activityLogs   ActivityLog[]
+  cashSessions   CashSession[]
 }
 
 // Generic audit trail for everything EXCEPT stock, which already has its
@@ -122,6 +125,29 @@ model Article {
   createdAt DateTime @default(now())
 
   orderItems OrderItem[]
+  // Recipe: the consumables this article uses during treatment, with the
+  // quantity consumed per unit of the article.
+  products ArticleProduct[]
+}
+
+// A line of an article's treatment recipe: "a chemise uses 0.02 L of
+// detergent". Kept per shop because the same article name can exist in two
+// laveries with different products and prices. Consuming the recipe (see
+// POST /orders/:id/consume) is what turns it into StockMovement rows — this
+// table is the definition, not a running balance.
+model ArticleProduct {
+  id          String    @id @default(cuid())
+  shop        Shop      @relation(fields: [shopId], references: [id])
+  shopId      String
+  article     Article   @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  articleId   String
+  stockItem   StockItem @relation(fields: [stockItemId], references: [id], onDelete: Cascade)
+  stockItemId String
+  quantity    Float
+  createdAt   DateTime  @default(now())
+
+  @@unique([articleId, stockItemId])
+  @@index([shopId])
 }
 
 model Order {
@@ -139,6 +165,9 @@ model Order {
   dueDate    DateTime?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
+  // Set once the treatment products (article recipes) have been deducted
+  // from stock for this order; a second consumption is refused.
+  stockConsumedAt DateTime?
 
   items    OrderItem[]
   payments Payment[]
@@ -162,7 +191,32 @@ model Payment {
   orderId   String
   amount    Float
   method    String
+  // Drawer session in which the payment was taken, if one was open.
+  cashSession   CashSession? @relation(fields: [cashSessionId], references: [id])
+  cashSessionId String?
   createdAt DateTime @default(now())
+}
+
+// One opening-to-closing period of the cash drawer for a shop. Payments
+// taken while a session is open are attached to it, which is what lets the
+// closing screen compare expected cash (float + ESPECES payments) with the
+// counted drawer. Non-cash payments (CARTE, MOBILE_MONEY) are still linked
+// so a session summary can show the full day's takings per method.
+model CashSession {
+  id           String    @id @default(cuid())
+  shop         Shop      @relation(fields: [shopId], references: [id])
+  shopId       String
+  employee     Employee  @relation(fields: [employeeId], references: [id])
+  employeeId   String
+  openedAt     DateTime  @default(now())
+  closedAt     DateTime?
+  openingFloat Float     @default(0)
+  countedCash  Float?
+  note         String?
+
+  payments Payment[]
+
+  @@index([shopId, closedAt])
 }
 
 model StockItem {
@@ -177,6 +231,7 @@ model StockItem {
   createdAt    DateTime @default(now())
 
   movements StockMovement[]
+  articleProducts ArticleProduct[]
 }
 
 model StockMovement {

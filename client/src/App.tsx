@@ -11,6 +11,7 @@ import Employees from "./pages/Employees";
 import Shops from "./pages/Shops";
 import Stock from "./pages/Stock";
 import Expenses from "./pages/Expenses";
+import Cash from "./pages/Cash";
 import Export from "./pages/Export";
 import Journal from "./pages/Journal";
 import ChangePassword from "./pages/ChangePassword";
@@ -30,6 +31,7 @@ export default function App() {
               <Route path="/articles" element={<Articles />} />
               <Route path="/stock" element={<Stock />} />
               <Route path="/depenses" element={<Expenses />} />
+              <Route path="/caisse" element={<Cash />} />
               <Route path="/export" element={<Export />} />
               <Route path="/journal" element={<Journal />} />
               <Route path="/employes" element={<Employees />} />

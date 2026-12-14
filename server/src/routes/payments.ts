@@ -58,8 +58,20 @@ router.post("/", async (req, res) => {
         );
       }
 
+      const session = await tx.cashSession.findFirst({
+        where: { shopId: order.shopId, closedAt: null },
+        orderBy: { openedAt: "desc" },
+        select: { id: true },
+      });
+
       return tx.payment.create({
-        data: parsed.data,
+        data: {
+          ...parsed.data,
+          // Attach to the drawer that is open right now, if any: this is what
+          // the closing screen compares against the counted cash. A payment
+          // taken while no session is open simply has no session.
+          cashSessionId: session?.id ?? null,
+        },
         include: { order: true },
       });
     });

@@ -28,7 +28,13 @@ Concrètement :
 
 Techniquement, la laverie active est transmise par l'en-tête `X-Shop-Id` (ou `?shopId=`), et résolue côté serveur dans `server/src/shopScope.ts`. Les migrations ont repris les données existantes d'une installation mono-laverie sur une laverie par défaut (`shop_principal`, nom modifiable via `SHOP_NAME` au seed) : une base existante continue donc de fonctionner sans intervention.
 
-Limites assumées à ce stade : il n'y a pas de session de caisse (ouverture/clôture de tiroir-caisse) — les paiements sont enregistrés commande par commande ; et un article du catalogue n'est pas rattaché nommément aux produits consommables qu'il utilise (le stock de produits est suivi séparément dans **Stock**).
+## Recettes produits et caisse
+
+**Recette d'un article** (écran **Articles** → bouton « Recette ») : pour chaque article, on définit les produits consommables du stock (lessive, détachant, housse plastique…) et la quantité consommée par unité traitée. Sur une commande, le bouton « Déduire stock » (propriétaire ou gérant) déduit ces quantités du stock de la laverie en créant une sortie par produit, refuse si le stock est insuffisant ou si la commande a déjà été déduite, puis marque la commande « Stock déduit ». Les recettes sont modifiables par le propriétaire et le gérant uniquement.
+
+**Caisse** (écran **Caisse**) : chaque laverie ouvre et clôture son tiroir-caisse. Les paiements encaissés pendant qu'une caisse est ouverte lui sont rattachés ; à la clôture, l'application compare l'attendu (fond de caisse + espèces encaissées) au montant compté et enregistre l'écart. Les encaissements du jour et l'historique des caisses clôturées (propriétaire et gérant) sont consultables. Un paiement pris hors session reste enregistré et visible dans les encaissements du jour.
+
+Limite assumée : une commande ne peut être déduite du stock qu'une seule fois (le stock n'est pas réintégré si la commande est annulée ou modifiée après déduction ; il faut alors corriger via une entrée de stock).
 
 ## Installation
 

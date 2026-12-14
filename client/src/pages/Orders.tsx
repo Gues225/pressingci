@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { api, downloadFile } from "../api";
+import { api, ApiError, downloadFile } from "../api";
 import { useAuth } from "../auth/AuthContext";
 import type { Article, Client, Order, OrderStatus, PaginatedResult, PaymentMethod } from "../types";
 import { STATUS_LABELS } from "../types";
@@ -25,8 +25,9 @@ export default function Orders() {
   // When the owner hasn't picked a laverie, the list mixes every shop's
   // orders: without a column saying which one, two "CMD-2026-0001" rows
   // would look like a duplicate.
-  const { activeShopId } = useAuth();
+  const { activeShopId, employee } = useAuth();
   const showShopColumn = !activeShopId;
+  const canManage = employee?.role === "ADMIN" || employee?.role === "GERANT";
   const [result, setResult] = useState<PaginatedResult<Order> | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
@@ -204,6 +205,19 @@ export default function Orders() {
     }
   }
 
+  async function consumeStock(order: Order) {
+    try {
+      await api(`/orders/${order.id}/consume`, { method: "POST" });
+      load();
+      showToast("Produits déduits du stock");
+    } catch (err) {
+      showToast(
+        err instanceof ApiError ? err.message : "Impossible de déduire les produits du stock",
+        "error"
+      );
+    }
+  }
+
   function orderTotal(order: Order) {
     return order.items.reduce((sum, it) => sum + it.unitPrice * it.quantity, 0);
   }
@@ -316,7 +330,14 @@ export default function Orders() {
         <tbody>
           {result?.items.map((order) => (
             <tr key={order.id} className={isOverdue(order) ? "overdue-row" : undefined}>
-              <td>{order.reference}</td>
+              <td>
+                {order.reference}
+                {order.stockConsumedAt && (
+                  <span className="badge" title="Les produits de traitement ont été déduits du stock">
+                    Stock déduit
+                  </span>
+                )}
+              </td>
               {showShopColumn && <td>{order.shop?.name ?? "—"}</td>}
               <td>{order.client.name}</td>
               <td>
@@ -346,6 +367,11 @@ export default function Orders() {
                 <button type="button" onClick={() => setSelectedOrder(order)}>
                   Encaisser
                 </button>
+                {canManage && order.status !== "ANNULE" && !order.stockConsumedAt && (
+                  <button type="button" onClick={() => consumeStock(order)}>
+                    Déduire stock
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() =>
