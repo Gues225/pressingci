@@ -17,7 +17,8 @@ function isLowStock(item: StockItem) {
 }
 
 export default function Stock() {
-  const { employee } = useAuth();
+  const { employee, activeShopId, shopName } = useAuth();
+  const showShopColumn = !activeShopId;
   const { showToast } = useToast();
   const canManage = employee?.role === "ADMIN" || employee?.role === "GERANT";
   const [items, setItems] = useState<StockItem[]>([]);
@@ -159,6 +160,7 @@ export default function Stock() {
             <th className="sortable" onClick={() => toggleSort("minThreshold")}>
               Seuil d'alerte <span className="sort-arrow">{sortIndicator("minThreshold")}</span>
             </th>
+            {showShopColumn && <th>Laverie</th>}
             <th>Actions</th>
           </tr>
         </thead>
@@ -188,6 +190,7 @@ export default function Stock() {
                     onChange={(e) => setDraft({ ...draft, minThreshold: e.target.value })}
                   />
                 </td>
+                {showShopColumn && <td>{shopName(item.shopId)}</td>}
                 <td className="actions-cell">
                   <button type="button" className="primary" onClick={() => saveEdit(item.id)}>
                     Enregistrer
@@ -206,6 +209,7 @@ export default function Stock() {
                 </td>
                 <td>{item.unit}</td>
                 <td>{item.minThreshold}</td>
+                {showShopColumn && <td>{shopName(item.shopId)}</td>}
                 <td className="actions-cell">
                   {canManage && (
                     <>

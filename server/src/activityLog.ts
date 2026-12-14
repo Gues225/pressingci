@@ -2,6 +2,8 @@ import { prisma } from "./prisma";
 
 interface LogActivityParams {
   employeeId?: string | null;
+  /** Shop the action happened in. NULL for owner-level or anonymous events. */
+  shopId?: string | null;
   action: string;
   entityType: string;
   entityId?: string | null;

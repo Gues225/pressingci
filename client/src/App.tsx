@@ -8,6 +8,7 @@ import Clients from "./pages/Clients";
 import Orders from "./pages/Orders";
 import Articles from "./pages/Articles";
 import Employees from "./pages/Employees";
+import Shops from "./pages/Shops";
 import Stock from "./pages/Stock";
 import Expenses from "./pages/Expenses";
 import Export from "./pages/Export";
@@ -32,6 +33,7 @@ export default function App() {
               <Route path="/export" element={<Export />} />
               <Route path="/journal" element={<Journal />} />
               <Route path="/employes" element={<Employees />} />
+              <Route path="/laveries" element={<Shops />} />
             </Route>
           </Routes>
         </ToastProvider>

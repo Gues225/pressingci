@@ -16,6 +16,31 @@ datasource db {
 //   StockMovement.type    -> ENTREE | SORTIE
 //   Expense.category      -> Fournitures | Salaires | Loyer | Électricité | Eau |
 //                             Transport | Maintenance | Autre (optional)
+//
+// Multi-laverie: the owner of the business runs several shops. ADMIN is the
+// owner role and is not attached to a single shop (Employee.shopId = null);
+// it sees and acts across shops, and picks the active one per request with
+// the X-Shop-Id header. GERANT/CAISSIER are attached to exactly one shop and
+// can never read or write another shop's data. Every business row carries a
+// shopId, and the route helpers in src/shopScope.ts derive the filter from
+// the authenticated employee.
+
+model Shop {
+  id        String   @id @default(cuid())
+  name      String
+  address   String?
+  phone     String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  employees    Employee[]
+  clients      Client[]
+  articles     Article[]
+  orders       Order[]
+  stockItems   StockItem[]
+  expenses     Expense[]
+  activityLogs ActivityLog[]
+}
 
 model Employee {
   id                  String    @id @default(cuid())
@@ -28,6 +53,8 @@ model Employee {
   failedLoginAttempts Int       @default(0)
   lockedUntil         DateTime?
   createdAt           DateTime  @default(now())
+  shop                Shop?     @relation(fields: [shopId], references: [id])
+  shopId              String?
 
   orders         Order[]
   stockMovements StockMovement[]
@@ -41,11 +68,14 @@ model Employee {
 // changes here too. entityId is a plain string, not a real foreign key: it
 // points at whichever table `entityType` names, so it can't cascade and is
 // left dangling (intentionally) if that row is later deleted — the log
-// entry is a historical record, not a live reference.
+// entry is a historical record, not a live reference. shopId is likewise
+// nullable: a failed login with an unknown email belongs to no shop.
 model ActivityLog {
   id         String   @id @default(cuid())
   employee   Employee? @relation(fields: [employeeId], references: [id])
   employeeId String?
+  shop       Shop?    @relation(fields: [shopId], references: [id])
+  shopId     String?
   action     String
   entityType String
   entityId   String?
@@ -66,17 +96,25 @@ model Session {
 
 model Client {
   id        String   @id @default(cuid())
+  shop      Shop     @relation(fields: [shopId], references: [id])
+  shopId    String
   name      String
-  phone     String   @unique
+  // Unique per shop, not globally: the same person can be a customer of two
+  // different laveries of the same owner.
+  phone     String
   email     String?
   address   String?
   createdAt DateTime @default(now())
 
   orders Order[]
+
+  @@unique([shopId, phone])
 }
 
 model Article {
   id        String   @id @default(cuid())
+  shop      Shop     @relation(fields: [shopId], references: [id])
+  shopId    String
   name      String
   category  String?
   price     Float
@@ -88,7 +126,11 @@ model Article {
 
 model Order {
   id         String    @id @default(cuid())
-  reference  String    @unique
+  shop       Shop      @relation(fields: [shopId], references: [id])
+  shopId     String
+  // Sequence is per shop: CMD-2026-0001 for both shops is fine, they are
+  // different documents in different laveries.
+  reference  String
   status     String    @default("RECU")
   client     Client    @relation(fields: [clientId], references: [id])
   clientId   String
@@ -100,6 +142,8 @@ model Order {
 
   items    OrderItem[]
   payments Payment[]
+
+  @@unique([shopId, reference])
 }
 
 model OrderItem {
@@ -123,6 +167,8 @@ model Payment {
 
 model StockItem {
   id           String   @id @default(cuid())
+  shop         Shop     @relation(fields: [shopId], references: [id])
+  shopId       String
   name         String
   unit         String
   quantity     Float    @default(0)
@@ -147,6 +193,8 @@ model StockMovement {
 
 model Expense {
   id         String   @id @default(cuid())
+  shop       Shop     @relation(fields: [shopId], references: [id])
+  shopId     String
   label      String
   category   String?
   amount     Float

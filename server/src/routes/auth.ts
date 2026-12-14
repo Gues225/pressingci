@@ -61,12 +61,13 @@ router.post("/login", loginRateLimit, async (req, res) => {
   }
   const { email, password } = parsed.data;
 
-  const employee = await prisma.employee.findUnique({ where: { email } });
+  const employee = await prisma.employee.findUnique({ where: { email }, include: { shop: true } });
   if (!employee) {
     // Burn the same bcrypt time as a real check before answering.
     await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
     await logActivity({
       employeeId: null,
+      shopId: null,
       action: "LOGIN_FAILED",
       entityType: "Auth",
       details: `Email: ${email}`,
@@ -78,6 +79,7 @@ router.post("/login", loginRateLimit, async (req, res) => {
     const minutesLeft = Math.ceil((employee.lockedUntil.getTime() - Date.now()) / 60000);
     await logActivity({
       employeeId: employee.id,
+      shopId: employee.shopId,
       action: "LOGIN_BLOCKED",
       entityType: "Auth",
       details: "Tentative de connexion sur un compte verrouillé",
@@ -98,10 +100,16 @@ router.post("/login", loginRateLimit, async (req, res) => {
         lockedUntil: locked ? new Date(Date.now() + LOCKOUT_MINUTES * 60 * 1000) : null,
       },
     });
-    await logActivity({ employeeId: employee.id, action: "LOGIN_FAILED", entityType: "Auth" });
+    await logActivity({
+      employeeId: employee.id,
+      shopId: employee.shopId,
+      action: "LOGIN_FAILED",
+      entityType: "Auth",
+    });
     if (locked) {
       await logActivity({
         employeeId: employee.id,
+        shopId: employee.shopId,
         action: "ACCOUNT_LOCKED",
         entityType: "Auth",
         details: `Verrouillé après ${MAX_FAILED_ATTEMPTS} échecs`,
@@ -117,7 +125,12 @@ router.post("/login", loginRateLimit, async (req, res) => {
     where: { id: employee.id },
     data: { failedLoginAttempts: 0, lockedUntil: null },
   });
-  await logActivity({ employeeId: employee.id, action: "LOGIN_SUCCESS", entityType: "Auth" });
+  await logActivity({
+    employeeId: employee.id,
+    shopId: employee.shopId,
+    action: "LOGIN_SUCCESS",
+    entityType: "Auth",
+  });
 
   // Opportunistic cleanup: there's no scheduler in this app, so prune
   // sessions that have already outlived their token's own lifetime whenever
@@ -126,6 +139,7 @@ router.post("/login", loginRateLimit, async (req, res) => {
     where: { createdAt: { lt: new Date(Date.now() - SESSION_LIFETIME_MS) } },
   });
 
+  const shop = employee.shop;
   const session = await prisma.session.create({ data: { employeeId: employee.id } });
   const token = jwt.sign({ sessionId: session.id }, process.env.JWT_SECRET as string, {
     expiresIn: SESSION_LIFETIME,
@@ -140,6 +154,8 @@ router.post("/login", loginRateLimit, async (req, res) => {
       email: employee.email,
       active: employee.active,
       mustChangePassword: employee.mustChangePassword,
+      shopId: employee.shopId,
+      shopName: shop?.name ?? null,
     },
   });
 });
@@ -148,7 +164,12 @@ router.post("/logout", authenticate, async (req, res) => {
   if (req.sessionId) {
     await prisma.session.delete({ where: { id: req.sessionId } }).catch(() => undefined);
   }
-  await logActivity({ employeeId: req.auth!.id, action: "LOGOUT", entityType: "Auth" });
+  await logActivity({
+    employeeId: req.auth!.id,
+    shopId: req.auth!.shopId,
+    action: "LOGOUT",
+    entityType: "Auth",
+  });
   res.clearCookie(SESSION_COOKIE, { path: "/" });
   res.status(204).send();
 });
@@ -200,6 +221,7 @@ router.post("/change-password", authenticate, async (req, res) => {
 
   await logActivity({
     employeeId: employee.id,
+    shopId: employee.shopId,
     action: "EMPLOYEE_PASSWORD_CHANGED",
     entityType: "Auth",
     entityId: employee.id,

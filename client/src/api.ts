@@ -12,6 +12,33 @@ export class ApiError extends Error {
 
 type ErrorBody = { error?: unknown; code?: unknown };
 
+const ACTIVE_SHOP_KEY = "pressing.activeShopId";
+
+// The owner (ADMIN) runs several laveries and picks one in the sidebar; the
+// choice is sent with every request. Employees are pinned to their own shop
+// server-side, so the header is harmless (and ignored) for them.
+export function getStoredShopId(): string | null {
+  try {
+    return localStorage.getItem(ACTIVE_SHOP_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function storeShopId(id: string | null) {
+  try {
+    if (id) localStorage.setItem(ACTIVE_SHOP_KEY, id);
+    else localStorage.removeItem(ACTIVE_SHOP_KEY);
+  } catch {
+    // Private-mode localStorage can throw; the in-memory selection still works.
+  }
+}
+
+function shopHeaders(): Record<string, string> {
+  const id = getStoredShopId();
+  return id ? { "X-Shop-Id": id } : {};
+}
+
 // Auth is a cookie set by the server (httpOnly — this file never sees the
 // token itself); "same-origin" just makes explicit that the browser should
 // attach it, which it already does by default for same-origin requests.
@@ -21,6 +48,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     credentials: "same-origin",
     headers: {
       "Content-Type": "application/json",
+      ...shopHeaders(),
       ...options.headers,
     },
   });
@@ -61,7 +89,10 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 }
 
 export async function downloadFile(path: string, filename: string) {
-  const res = await fetch(`/api${path}`, { credentials: "same-origin" });
+  const res = await fetch(`/api${path}`, {
+    credentials: "same-origin",
+    headers: shopHeaders(),
+  });
   if (res.status === 401) window.dispatchEvent(new CustomEvent("auth:unauthorized"));
   if (!res.ok) throw new ApiError(`Erreur ${res.status}`, res.status);
   const blob = await res.blob();

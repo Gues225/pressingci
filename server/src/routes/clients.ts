@@ -3,10 +3,11 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
 import { authenticate } from "../middleware/auth";
+import { resolveShop, requireShop, shopFilter } from "../shopScope";
 import { logActivity } from "../activityLog";
 
 const router = Router();
-router.use(authenticate);
+router.use(authenticate, resolveShop);
 
 const clientSchema = z.object({
   name: z.string().min(1),
@@ -31,9 +32,12 @@ router.get("/", async (req, res) => {
     : "createdAt";
   const sortDir = req.query.sortDir === "asc" ? "asc" : "desc";
 
-  const where = search
-    ? { OR: [{ name: { contains: search } }, { phone: { contains: search } }] }
-    : undefined;
+  const where = {
+    ...shopFilter(req),
+    ...(search
+      ? { OR: [{ name: { contains: search } }, { phone: { contains: search } }] }
+      : {}),
+  };
   const orderBy = { [sortBy]: sortDir };
 
   const page = req.query.page ? Number(req.query.page) : undefined;
@@ -52,8 +56,10 @@ router.get("/", async (req, res) => {
 });
 
 router.get("/:id", async (req, res) => {
-  const client = await prisma.client.findUnique({
-    where: { id: req.params.id },
+  // findFirst + scope, not findUnique: a caissier of shop A must not be able
+  // to read shop B's client by guessing its id.
+  const client = await prisma.client.findFirst({
+    where: { id: req.params.id, ...shopFilter(req) },
     include: {
       orders: {
         orderBy: { createdAt: "desc" },
@@ -66,38 +72,77 @@ router.get("/:id", async (req, res) => {
 });
 
 router.post("/", async (req, res) => {
+  const shopId = await requireShop(req, res);
+  if (!shopId) return;
+
   const parsed = clientSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-  const client = await prisma.client.create({ data: parsed.data });
-  await logActivity({
-    employeeId: req.auth!.id,
-    action: "CLIENT_CREATED",
-    entityType: "Client",
-    entityId: client.id,
-    details: client.name,
-  });
-  res.status(201).json(client);
+  try {
+    const client = await prisma.client.create({ data: { ...parsed.data, shopId } });
+    await logActivity({
+      employeeId: req.auth!.id,
+      shopId,
+      action: "CLIENT_CREATED",
+      entityType: "Client",
+      entityId: client.id,
+      details: client.name,
+    });
+    res.status(201).json(client);
+  } catch (err) {
+    // Phone numbers are unique per laverie, not globally: the same person can
+    // be a customer of two shops belonging to the same owner.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      return res
+        .status(409)
+        .json({ error: "Ce numéro de téléphone est déjà utilisé dans cette laverie" });
+    }
+    throw err;
+  }
 });
 
 router.put("/:id", async (req, res) => {
   const parsed = clientSchema.partial().safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-  const client = await prisma.client.update({ where: { id: req.params.id }, data: parsed.data });
-  await logActivity({
-    employeeId: req.auth!.id,
-    action: "CLIENT_UPDATED",
-    entityType: "Client",
-    entityId: client.id,
-    details: client.name,
+
+  const existing = await prisma.client.findFirst({
+    where: { id: req.params.id, ...shopFilter(req) },
+    select: { id: true },
   });
-  res.json(client);
+  if (!existing) return res.status(404).json({ error: "Client introuvable" });
+
+  try {
+    const client = await prisma.client.update({ where: { id: existing.id }, data: parsed.data });
+    await logActivity({
+      employeeId: req.auth!.id,
+      shopId: client.shopId,
+      action: "CLIENT_UPDATED",
+      entityType: "Client",
+      entityId: client.id,
+      details: client.name,
+    });
+    res.json(client);
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      return res
+        .status(409)
+        .json({ error: "Ce numéro de téléphone est déjà utilisé dans cette laverie" });
+    }
+    throw err;
+  }
 });
 
 router.delete("/:id", async (req, res) => {
+  const existing = await prisma.client.findFirst({
+    where: { id: req.params.id, ...shopFilter(req) },
+    select: { id: true },
+  });
+  if (!existing) return res.status(404).json({ error: "Client introuvable" });
+
   try {
-    const client = await prisma.client.delete({ where: { id: req.params.id } });
+    const client = await prisma.client.delete({ where: { id: existing.id } });
     await logActivity({
       employeeId: req.auth!.id,
+      shopId: client.shopId,
       action: "CLIENT_DELETED",
       entityType: "Client",
       entityId: client.id,

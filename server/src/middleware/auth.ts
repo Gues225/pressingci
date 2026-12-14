@@ -25,6 +25,9 @@ export interface AuthPayload {
   email: string;
   active: boolean;
   mustChangePassword: boolean;
+  /** Shop the employee is assigned to. NULL for the owner (ADMIN). */
+  shopId: string | null;
+  shopName: string | null;
 }
 
 interface SessionTokenPayload {
@@ -36,6 +39,8 @@ declare global {
     interface Request {
       auth?: AuthPayload;
       sessionId?: string;
+      /** Shop the request is scoped to; set by resolveShop() in shopScope.ts. */
+      shopId?: string | null;
     }
   }
 }
@@ -70,7 +75,7 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
   try {
     const session = await prisma.session.findUnique({
       where: { id: payload.sessionId },
-      include: { employee: true },
+      include: { employee: { include: { shop: true } } },
     });
     if (!session || !session.employee.active) {
       return res.status(401).json({ error: "Session invalide ou expirée, veuillez vous reconnecter" });
@@ -84,6 +89,8 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
       email: session.employee.email,
       active: session.employee.active,
       mustChangePassword: session.employee.mustChangePassword,
+      shopId: session.employee.shopId,
+      shopName: session.employee.shop?.name ?? null,
     };
 
     // A seeded/admin-reset account must not be usable until its password is

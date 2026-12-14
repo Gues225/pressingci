@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent, MouseEvent } from "react";
 import { api, ApiError } from "../api";
+import { useAuth } from "../auth/AuthContext";
 import type { Client, Order, PaginatedResult } from "../types";
 import { STATUS_LABELS } from "../types";
 import { useToast } from "../components/ToastContext";
@@ -21,6 +22,10 @@ type SortField = "name" | "phone" | "createdAt";
 
 export default function Clients() {
   const { showToast } = useToast();
+  // Owner viewing every laverie: two clients can share a name and a phone
+  // across shops, so the laverie has to be visible to tell them apart.
+  const { activeShopId, shopName } = useAuth();
+  const showShopColumn = !activeShopId;
   const [result, setResult] = useState<PaginatedResult<Client> | null>(null);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -181,6 +186,7 @@ export default function Clients() {
             <th className="sortable" onClick={() => toggleSort("phone")}>
               Téléphone <span className="sort-arrow">{sortIndicator("phone")}</span>
             </th>
+            {showShopColumn && <th>Laverie</th>}
             <th>Email</th>
             <th>Actions</th>
           </tr>
@@ -190,6 +196,7 @@ export default function Clients() {
             <tr key={c.id} className="clickable-row" onClick={() => openHistory(c)}>
               <td>{c.name}</td>
               <td>{c.phone}</td>
+              {showShopColumn && <td>{shopName(c.shopId)}</td>}
               <td>{c.email || "—"}</td>
               <td className="actions-cell">
                 <button type="button" onClick={(e) => openEdit(e, c)}>
@@ -203,7 +210,7 @@ export default function Clients() {
           ))}
           {result && result.items.length === 0 && (
             <tr>
-              <td colSpan={4}>Aucun client trouvé.</td>
+              <td colSpan={showShopColumn ? 5 : 4}>Aucun client trouvé.</td>
             </tr>
           )}
         </tbody>

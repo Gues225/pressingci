@@ -14,6 +14,7 @@ import dashboardRouter from "./routes/dashboard";
 import stockRouter from "./routes/stock";
 import expensesRouter from "./routes/expenses";
 import activityRouter from "./routes/activity";
+import shopsRouter from "./routes/shops";
 
 export const app = express();
 
@@ -103,6 +104,7 @@ app.use("/api/dashboard", dashboardRouter);
 app.use("/api/stock", stockRouter);
 app.use("/api/expenses", expensesRouter);
 app.use("/api/activity", activityRouter);
+app.use("/api/shops", shopsRouter);
 
 // Any /api/* path that fell through the routers above doesn't exist —
 // respond with JSON here so it can't fall into the SPA catch-all below and

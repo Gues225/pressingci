@@ -2,11 +2,12 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../prisma";
 import { authenticate, authorize } from "../middleware/auth";
+import { resolveShop, shopFilter } from "../shopScope";
 import { toCsv } from "../csv";
 import { logActivity } from "../activityLog";
 
 const router = Router();
-router.use(authenticate);
+router.use(authenticate, resolveShop);
 
 const paymentSchema = z.object({
   orderId: z.string().min(1),
@@ -29,11 +30,12 @@ router.post("/", async (req, res) => {
   const parsed = paymentSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
 
+  const scope = shopFilter(req);
   let payment;
   try {
     payment = await prisma.$transaction(async (tx) => {
-      const order = await tx.order.findUnique({
-        where: { id: parsed.data.orderId },
+      const order = await tx.order.findFirst({
+        where: { id: parsed.data.orderId, ...scope },
         include: { items: true, payments: true },
       });
       if (!order) throw new PaymentError(404, "Commande introuvable");
@@ -68,6 +70,7 @@ router.post("/", async (req, res) => {
 
   await logActivity({
     employeeId: req.auth!.id,
+    shopId: payment.order.shopId,
     action: "PAYMENT_RECORDED",
     entityType: "Payment",
     entityId: payment.id,
@@ -81,7 +84,8 @@ router.get("/export", authorize("ADMIN", "GERANT"), async (req, res) => {
   const to = typeof req.query.to === "string" ? new Date(req.query.to) : undefined;
 
   const payments = await prisma.payment.findMany({
-    where: { createdAt: { gte: from, lte: to } },
+    // Payment has no shopId of its own: it belongs to the shop of its order.
+    where: { order: shopFilter(req), createdAt: { gte: from, lte: to } },
     include: { order: { include: { client: true } } },
     orderBy: { createdAt: "asc" },
   });
@@ -101,8 +105,14 @@ router.get("/export", authorize("ADMIN", "GERANT"), async (req, res) => {
 });
 
 router.get("/order/:orderId", async (req, res) => {
+  const order = await prisma.order.findFirst({
+    where: { id: req.params.orderId, ...shopFilter(req) },
+    select: { id: true },
+  });
+  if (!order) return res.status(404).json({ error: "Commande introuvable" });
+
   const payments = await prisma.payment.findMany({
-    where: { orderId: req.params.orderId },
+    where: { orderId: order.id },
     orderBy: { createdAt: "desc" },
   });
   res.json(payments);

@@ -1,12 +1,13 @@
 import { Router } from "express";
 import { prisma } from "../prisma";
 import { authenticate, authorize } from "../middleware/auth";
+import { resolveShop } from "../shopScope";
 
 const router = Router();
 // Admin-only, not Admin+Gérant like the accounting export — this can
 // surface individual employees' mistakes and failed-login attempts, which
 // feels closer to an HR/security concern than routine bookkeeping.
-router.use(authenticate, authorize("ADMIN"));
+router.use(authenticate, resolveShop, authorize("ADMIN"));
 
 router.get("/", async (req, res) => {
   const entityType = typeof req.query.entityType === "string" ? req.query.entityType : undefined;
@@ -15,6 +16,10 @@ router.get("/", async (req, res) => {
   const to = typeof req.query.to === "string" ? new Date(req.query.to) : undefined;
 
   const where = {
+    // The owner sees every shop unless the switcher picked one. Logs from
+    // before a shop existed (unknown-email login failures) have shopId NULL
+    // and only show in the unfiltered view, which is the right place for them.
+    shopId: req.shopId ?? undefined,
     entityType: entityType || undefined,
     employeeId: employeeId || undefined,
     createdAt: { gte: from, lte: to },
@@ -26,7 +31,7 @@ router.get("/", async (req, res) => {
   const [items, total] = await Promise.all([
     prisma.activityLog.findMany({
       where,
-      include: { employee: { select: { id: true, name: true } } },
+      include: { employee: { select: { id: true, name: true } }, shop: { select: { id: true, name: true } } },
       orderBy: { createdAt: "desc" },
       skip: (page - 1) * pageSize,
       take: pageSize,

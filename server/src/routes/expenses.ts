@@ -2,11 +2,12 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../prisma";
 import { authenticate, authorize } from "../middleware/auth";
+import { resolveShop, requireShop, shopFilter } from "../shopScope";
 import { toCsv } from "../csv";
 import { logActivity } from "../activityLog";
 
 const router = Router();
-router.use(authenticate);
+router.use(authenticate, resolveShop);
 
 export const EXPENSE_CATEGORIES = [
   "Fournitures",
@@ -34,6 +35,7 @@ router.get("/", async (req, res) => {
 
   const expenses = await prisma.expense.findMany({
     where: {
+      ...shopFilter(req),
       category: category || undefined,
       date: {
         gte: from ? new Date(from) : undefined,
@@ -52,7 +54,7 @@ router.get("/export", authorize("ADMIN", "GERANT"), async (req, res) => {
   const to = typeof req.query.to === "string" ? new Date(req.query.to) : undefined;
 
   const expenses = await prisma.expense.findMany({
-    where: { category: category || undefined, date: { gte: from, lte: to } },
+    where: { ...shopFilter(req), category: category || undefined, date: { gte: from, lte: to } },
     include: { employee: true },
     orderBy: { date: "asc" },
   });
@@ -73,11 +75,15 @@ router.get("/export", authorize("ADMIN", "GERANT"), async (req, res) => {
 });
 
 router.post("/", authorize("ADMIN", "GERANT"), async (req, res) => {
+  const shopId = await requireShop(req, res);
+  if (!shopId) return;
+
   const parsed = expenseSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
   const { label, category, amount, date, note } = parsed.data;
   const expense = await prisma.expense.create({
     data: {
+      shopId,
       label,
       category,
       amount,
@@ -89,6 +95,7 @@ router.post("/", authorize("ADMIN", "GERANT"), async (req, res) => {
   });
   await logActivity({
     employeeId: req.auth!.id,
+    shopId,
     action: "EXPENSE_CREATED",
     entityType: "Expense",
     entityId: expense.id,
@@ -100,14 +107,22 @@ router.post("/", authorize("ADMIN", "GERANT"), async (req, res) => {
 router.put("/:id", authorize("ADMIN", "GERANT"), async (req, res) => {
   const parsed = expenseSchema.partial().safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+
+  const existing = await prisma.expense.findFirst({
+    where: { id: req.params.id, ...shopFilter(req) },
+    select: { id: true },
+  });
+  if (!existing) return res.status(404).json({ error: "Dépense introuvable" });
+
   const { date, ...rest } = parsed.data;
   const expense = await prisma.expense.update({
-    where: { id: req.params.id },
+    where: { id: existing.id },
     data: { ...rest, date: date ? new Date(date) : undefined },
     include: { employee: true },
   });
   await logActivity({
     employeeId: req.auth!.id,
+    shopId: expense.shopId,
     action: "EXPENSE_UPDATED",
     entityType: "Expense",
     entityId: expense.id,
@@ -117,9 +132,16 @@ router.put("/:id", authorize("ADMIN", "GERANT"), async (req, res) => {
 });
 
 router.delete("/:id", authorize("ADMIN", "GERANT"), async (req, res) => {
-  const expense = await prisma.expense.delete({ where: { id: req.params.id } });
+  const existing = await prisma.expense.findFirst({
+    where: { id: req.params.id, ...shopFilter(req) },
+    select: { id: true },
+  });
+  if (!existing) return res.status(404).json({ error: "Dépense introuvable" });
+
+  const expense = await prisma.expense.delete({ where: { id: existing.id } });
   await logActivity({
     employeeId: req.auth!.id,
+    shopId: expense.shopId,
     action: "EXPENSE_DELETED",
     entityType: "Expense",
     entityId: expense.id,

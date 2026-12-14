@@ -13,6 +13,7 @@ beforeEach(async () => {
   await prisma.session.deleteMany();
   await prisma.activityLog.deleteMany();
   await prisma.employee.deleteMany();
+  await prisma.shop.deleteMany();
 });
 
 afterAll(async () => {

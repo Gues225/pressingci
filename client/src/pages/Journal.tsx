@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { useAuth } from "../auth/AuthContext";
 import type { ActivityLog, PaginatedResult } from "../types";
 import { ACTIVITY_ACTION_LABELS, ACTIVITY_ENTITY_LABELS, ACTIVITY_ENTITY_TYPES } from "../types";
 import Pagination from "../components/Pagination";
 
 export default function Journal() {
+  const { activeShopId } = useAuth();
+  const showShopColumn = !activeShopId;
   const [result, setResult] = useState<PaginatedResult<ActivityLog> | null>(null);
   const [entityType, setEntityType] = useState("");
   const [page, setPage] = useState(1);
@@ -43,6 +46,7 @@ export default function Journal() {
           <tr>
             <th>Date</th>
             <th>Employé</th>
+            {showShopColumn && <th>Laverie</th>}
             <th>Action</th>
             <th>Détails</th>
           </tr>
@@ -52,13 +56,14 @@ export default function Journal() {
             <tr key={entry.id}>
               <td>{new Date(entry.createdAt).toLocaleString("fr-FR")}</td>
               <td>{entry.employee?.name ?? "—"}</td>
+              {showShopColumn && <td>{entry.shop?.name ?? "—"}</td>}
               <td>{ACTIVITY_ACTION_LABELS[entry.action] ?? entry.action}</td>
               <td>{entry.details ?? "—"}</td>
             </tr>
           ))}
           {result && result.items.length === 0 && (
             <tr>
-              <td colSpan={4}>Aucune activité trouvée.</td>
+              <td colSpan={showShopColumn ? 5 : 4}>Aucune activité trouvée.</td>
             </tr>
           )}
         </tbody>

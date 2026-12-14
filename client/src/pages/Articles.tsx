@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { api } from "../api";
+import { useAuth } from "../auth/AuthContext";
 import type { Article, ArticleCategory } from "../types";
 import { ARTICLE_CATEGORIES } from "../types";
 import { useToast } from "../components/ToastContext";
@@ -14,6 +15,10 @@ interface ArticleDraft {
 
 export default function Articles() {
   const { showToast } = useToast();
+  // Same article name can exist in two laveries at a different price; the
+  // owner needs to see which laverie each row belongs to.
+  const { activeShopId, shopName } = useAuth();
+  const showShopColumn = !activeShopId;
   const [articles, setArticles] = useState<Article[]>([]);
   const [name, setName] = useState("");
   const [category, setCategory] = useState<ArticleCategory | "">("");
@@ -124,6 +129,7 @@ export default function Articles() {
             <th className="sortable" onClick={() => toggleSort("price")}>
               Prix <span className="sort-arrow">{sortIndicator("price")}</span>
             </th>
+            {showShopColumn && <th>Laverie</th>}
             <th>Statut</th>
             <th>Actions</th>
           </tr>
@@ -162,6 +168,7 @@ export default function Articles() {
                     onChange={(e) => setDraft({ ...draft, price: e.target.value })}
                   />
                 </td>
+                {showShopColumn && <td>{shopName(a.shopId)}</td>}
                 <td>{a.active ? "Actif" : "Inactif"}</td>
                 <td className="actions-cell">
                   <button type="button" className="primary" onClick={() => saveEdit(a.id)}>
@@ -177,6 +184,7 @@ export default function Articles() {
                 <td>{a.name}</td>
                 <td>{a.category || "—"}</td>
                 <td>{a.price.toLocaleString()} F</td>
+                {showShopColumn && <td>{shopName(a.shopId)}</td>}
                 <td>{a.active ? "Actif" : "Inactif"}</td>
                 <td className="actions-cell">
                   <button type="button" onClick={() => startEdit(a)}>

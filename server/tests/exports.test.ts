@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import request from "supertest";
 import { app } from "../src/app";
-import { createEmployee, createClient, createArticle } from "./helpers";
+import { createEmployee, createClient, createArticle, getTestShop } from "./helpers";
 import { prisma } from "../src/prisma";
 
 describe("CSV exports", () => {
@@ -87,7 +87,13 @@ describe("CSV exports", () => {
     tenDaysAgo.setDate(tenDaysAgo.getDate() - 10);
 
     await prisma.expense.create({
-      data: { label: "Ancienne dépense", amount: 500, employeeId: employee.id, date: tenDaysAgo },
+      data: {
+        label: "Ancienne dépense",
+        amount: 500,
+        employeeId: employee.id,
+        date: tenDaysAgo,
+        shopId: (await getTestShop()).id,
+      },
     });
     await request(app)
       .post("/api/expenses")

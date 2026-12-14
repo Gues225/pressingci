@@ -17,7 +17,8 @@ interface ExpenseDraft {
 }
 
 export default function Expenses() {
-  const { employee } = useAuth();
+  const { employee, activeShopId, shopName } = useAuth();
+  const showShopColumn = !activeShopId;
   const { showToast } = useToast();
   const canManage = employee?.role === "ADMIN" || employee?.role === "GERANT";
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -202,6 +203,7 @@ export default function Expenses() {
               Montant <span className="sort-arrow">{sortIndicator("amount")}</span>
             </th>
             <th>Employé</th>
+            {showShopColumn && <th>Laverie</th>}
             {canManage && <th>Actions</th>}
           </tr>
         </thead>
@@ -247,6 +249,7 @@ export default function Expenses() {
                   />
                 </td>
                 <td>{expense.employee.name}</td>
+                {showShopColumn && <td>{shopName(expense.shopId)}</td>}
                 <td className="actions-cell">
                   <button type="button" className="primary" onClick={() => saveEdit(expense.id)}>
                     Enregistrer
@@ -263,6 +266,7 @@ export default function Expenses() {
                 <td>{expense.category || "—"}</td>
                 <td>{expense.amount.toLocaleString()} F</td>
                 <td>{expense.employee.name}</td>
+                {showShopColumn && <td>{shopName(expense.shopId)}</td>}
                 {canManage && (
                   <td className="actions-cell">
                     <button type="button" onClick={() => startEdit(expense)}>
@@ -278,7 +282,9 @@ export default function Expenses() {
           )}
           {expenses.length === 0 && (
             <tr>
-              <td colSpan={canManage ? 6 : 5}>Aucune dépense sur cette période.</td>
+              <td colSpan={(canManage ? 6 : 5) + (showShopColumn ? 1 : 0)}>
+                Aucune dépense sur cette période.
+              </td>
             </tr>
           )}
         </tbody>

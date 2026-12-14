@@ -4,7 +4,7 @@ import { useAuth } from "../auth/AuthContext";
 import { ROLE_LABELS } from "../types";
 
 export default function Layout() {
-  const { employee, logout, initializing } = useAuth();
+  const { employee, logout, initializing, shops, activeShopId, selectShop } = useAuth();
   const [navOpen, setNavOpen] = useState(false);
   const location = useLocation();
 
@@ -30,6 +30,34 @@ export default function Layout() {
         >
           ☰
         </button>
+
+        {/* The owner runs several laveries: every page below shows and writes
+            the data of whichever one is selected here. A gérant/caissier is
+            pinned to their own laverie by the server, so they get a label
+            instead of a switcher. */}
+        {employee.role === "ADMIN" ? (
+          <div className="shop-switcher">
+            <label htmlFor="shop-switcher-select">Laverie</label>
+            <select
+              id="shop-switcher-select"
+              value={activeShopId ?? ""}
+              onChange={(e) => selectShop(e.target.value || null)}
+            >
+              <option value="">Toutes les laveries</option>
+              {shops.map((shop) => (
+                <option key={shop.id} value={shop.id} disabled={!shop.active}>
+                  {shop.name}
+                  {shop.active ? "" : " (fermée)"}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <p className="shop-badge">
+            {employee.shopName ?? "Aucune laverie assignée"}
+          </p>
+        )}
+
         <nav>
           <NavLink to="/">Tableau de bord</NavLink>
           <NavLink to="/clients">Clients</NavLink>
@@ -40,6 +68,7 @@ export default function Layout() {
           {(employee.role === "ADMIN" || employee.role === "GERANT") && (
             <NavLink to="/export">Export</NavLink>
           )}
+          {employee.role === "ADMIN" && <NavLink to="/laveries">Laveries</NavLink>}
           {employee.role === "ADMIN" && <NavLink to="/employes">Employés</NavLink>}
           {employee.role === "ADMIN" && <NavLink to="/journal">Journal</NavLink>}
         </nav>
@@ -51,7 +80,10 @@ export default function Layout() {
         </div>
       </aside>
       <main className="content">
-        <Outlet />
+        {/* Remount the page on laverie change: each page loads its own data in
+            a mount effect, so a key swap is what makes the switch take effect
+            without every page having to watch activeShopId itself. */}
+        <Outlet key={activeShopId ?? "all"} />
       </main>
     </div>
   );

@@ -4,11 +4,12 @@ import { Prisma } from "@prisma/client";
 import PDFDocument from "pdfkit";
 import { prisma } from "../prisma";
 import { authenticate, authorize } from "../middleware/auth";
+import { resolveShop, requireShop, shopFilter } from "../shopScope";
 import { toCsv } from "../csv";
 import { logActivity } from "../activityLog";
 
 const router = Router();
-router.use(authenticate);
+router.use(authenticate, resolveShop);
 
 const orderItemSchema = z.object({
   articleId: z.string().min(1),
@@ -53,8 +54,10 @@ function formatAmount(n: number) {
   return `${n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ")} F`;
 }
 
-async function nextReference() {
-  const count = await prisma.order.count();
+// Sequence is per shop: each laverie has its own CMD-2026-0001. Counting
+// within the shop is what makes the reference meaningful on a paper ticket.
+async function nextReference(shopId: string) {
+  const count = await prisma.order.count({ where: { shopId } });
   const year = new Date().getFullYear();
   return `CMD-${year}-${String(count + 1).padStart(4, "0")}`;
 }
@@ -82,6 +85,7 @@ router.get("/", async (req, res) => {
   const sortDir = req.query.sortDir === "asc" ? "asc" : "desc";
 
   const where = {
+    ...shopFilter(req),
     status: status || undefined,
     ...(search
       ? {
@@ -96,6 +100,7 @@ router.get("/", async (req, res) => {
   const orderBy = { [sortBy]: sortDir };
   const include = {
     client: true,
+    shop: true,
     employee: true,
     items: { include: { article: true } },
     payments: true,
@@ -124,7 +129,7 @@ router.get("/export", authorize("ADMIN", "GERANT"), async (req, res) => {
   const to = typeof req.query.to === "string" ? new Date(req.query.to) : undefined;
 
   const orders = await prisma.order.findMany({
-    where: { createdAt: { gte: from, lte: to } },
+    where: { ...shopFilter(req), createdAt: { gte: from, lte: to } },
     include: { client: true, items: true, payments: true },
     orderBy: { createdAt: "asc" },
   });
@@ -154,21 +159,36 @@ router.get("/export", authorize("ADMIN", "GERANT"), async (req, res) => {
 });
 
 router.get("/:id", async (req, res) => {
-  const order = await prisma.order.findUnique({
-    where: { id: req.params.id },
-    include: { client: true, employee: true, items: { include: { article: true } }, payments: true },
+  const order = await prisma.order.findFirst({
+    where: { id: req.params.id, ...shopFilter(req) },
+    include: {
+      client: true,
+      shop: true,
+      employee: true,
+      items: { include: { article: true } },
+      payments: true,
+    },
   });
   if (!order) return res.status(404).json({ error: "Commande introuvable" });
   res.json(order);
 });
 
 router.post("/", async (req, res) => {
+  const shopId = await requireShop(req, res);
+  if (!shopId) return;
+
   const parsed = orderSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
   const { clientId, dueDate, items } = parsed.data;
 
+  // A commande may only mix a client and articles that belong to the shop it
+  // is being created in — otherwise a caissier could price one shop's order
+  // with another shop's catalog by passing foreign ids.
+  const client = await prisma.client.findFirst({ where: { id: clientId, shopId } });
+  if (!client) return res.status(400).json({ error: "Client introuvable dans cette laverie" });
+
   const articles = await prisma.article.findMany({
-    where: { id: { in: items.map((i) => i.articleId) } },
+    where: { id: { in: items.map((i) => i.articleId) }, shopId },
   });
   if (articles.length !== new Set(items.map((i) => i.articleId)).size) {
     return res.status(400).json({ error: "Un ou plusieurs articles sont introuvables" });
@@ -179,10 +199,11 @@ router.post("/", async (req, res) => {
   // rather than surfacing a 500 to the cashier.
   let order;
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const reference = await nextReference();
+    const reference = await nextReference(shopId);
     try {
       order = await prisma.order.create({
         data: {
+          shopId,
           reference,
           clientId,
           employeeId: req.auth!.id,
@@ -194,7 +215,7 @@ router.post("/", async (req, res) => {
             }),
           },
         },
-        include: { client: true, items: { include: { article: true } } },
+        include: { client: true, shop: true, items: { include: { article: true } } },
       });
       break;
     } catch (err) {
@@ -204,6 +225,7 @@ router.post("/", async (req, res) => {
   if (!order) return res.status(409).json({ error: "Impossible de générer une référence unique" });
   await logActivity({
     employeeId: req.auth!.id,
+    shopId,
     action: "ORDER_CREATED",
     entityType: "Order",
     entityId: order.id,
@@ -214,7 +236,9 @@ router.post("/", async (req, res) => {
 });
 
 router.put("/:id", async (req, res) => {
-  const existing = await prisma.order.findUnique({ where: { id: req.params.id } });
+  const existing = await prisma.order.findFirst({
+    where: { id: req.params.id, ...shopFilter(req) },
+  });
   if (!existing) return res.status(404).json({ error: "Commande introuvable" });
   if (LOCKED_STATUSES.has(existing.status)) {
     return res
@@ -227,14 +251,14 @@ router.put("/:id", async (req, res) => {
   const { dueDate, items } = parsed.data;
 
   const articles = await prisma.article.findMany({
-    where: { id: { in: items.map((i) => i.articleId) } },
+    where: { id: { in: items.map((i) => i.articleId) }, shopId: existing.shopId },
   });
   if (articles.length !== new Set(items.map((i) => i.articleId)).size) {
     return res.status(400).json({ error: "Un ou plusieurs articles sont introuvables" });
   }
 
   const order = await prisma.order.update({
-    where: { id: req.params.id },
+    where: { id: existing.id },
     data: {
       dueDate: dueDate === undefined ? undefined : dueDate ? new Date(dueDate) : null,
       items: {
@@ -245,10 +269,17 @@ router.put("/:id", async (req, res) => {
         }),
       },
     },
-    include: { client: true, employee: true, items: { include: { article: true } }, payments: true },
+    include: {
+      client: true,
+      shop: true,
+      employee: true,
+      items: { include: { article: true } },
+      payments: true,
+    },
   });
   await logActivity({
     employeeId: req.auth!.id,
+    shopId: order.shopId,
     action: "ORDER_UPDATED",
     entityType: "Order",
     entityId: order.id,
@@ -259,9 +290,9 @@ router.put("/:id", async (req, res) => {
 });
 
 router.get("/:id/invoice", async (req, res) => {
-  const order = await prisma.order.findUnique({
-    where: { id: req.params.id },
-    include: { client: true, items: { include: { article: true } }, payments: true },
+  const order = await prisma.order.findFirst({
+    where: { id: req.params.id, ...shopFilter(req) },
+    include: { client: true, shop: true, items: { include: { article: true } }, payments: true },
   });
   if (!order) return res.status(404).json({ error: "Commande introuvable" });
 
@@ -276,7 +307,10 @@ router.get("/:id/invoice", async (req, res) => {
 
   doc.fontSize(20).text("Pressing — Facture", { align: "left" });
   doc.moveDown(0.5);
-  doc.fontSize(10).fillColor("#555").text(`Référence: ${order.reference}`);
+  doc.fontSize(10).fillColor("#555").text(`Laverie: ${order.shop.name}`);
+  if (order.shop.address) doc.text(order.shop.address);
+  if (order.shop.phone) doc.text(`Tél: ${order.shop.phone}`);
+  doc.text(`Référence: ${order.reference}`);
   doc.text(`Date: ${order.createdAt.toLocaleDateString("fr-FR")}`);
   if (order.dueDate) doc.text(`Échéance: ${order.dueDate.toLocaleDateString("fr-FR")}`);
   doc.moveDown();
@@ -330,14 +364,14 @@ const TICKET_WIDTH = 227; // ~80mm at 72dpi, the common thermal receipt width
 const TICKET_MARGIN = 14;
 
 router.get("/:id/ticket", async (req, res) => {
-  const order = await prisma.order.findUnique({
-    where: { id: req.params.id },
-    include: { client: true, items: { include: { article: true } } },
+  const order = await prisma.order.findFirst({
+    where: { id: req.params.id, ...shopFilter(req) },
+    include: { client: true, shop: true, items: { include: { article: true } } },
   });
   if (!order) return res.status(404).json({ error: "Commande introuvable" });
 
   const totalItems = order.items.reduce((sum, item) => sum + item.quantity, 0);
-  const height = 230 + order.items.length * 16;
+  const height = 250 + order.items.length * 16;
 
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader("Content-Disposition", `attachment; filename="${order.reference}-ticket.pdf"`);
@@ -347,7 +381,9 @@ router.get("/:id/ticket", async (req, res) => {
 
   const contentWidth = TICKET_WIDTH - TICKET_MARGIN * 2;
 
-  doc.fontSize(14).text("PRESSING", { align: "center" });
+  // The sim is printed on the ticket so a client's laundry isn't lost in the
+  // wrong branch when the same owner runs several laveries.
+  doc.fontSize(13).text(order.shop.name.toUpperCase(), { align: "center" });
   doc.fontSize(8).fillColor("#555").text("Ticket de dépôt", { align: "center" });
   doc.moveDown(0.5);
   doc.moveTo(TICKET_MARGIN, doc.y).lineTo(TICKET_WIDTH - TICKET_MARGIN, doc.y).stroke();
@@ -387,7 +423,9 @@ router.get("/:id/ticket", async (req, res) => {
 router.patch("/:id/status", async (req, res) => {
   const parsed = statusSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-  const existing = await prisma.order.findUnique({ where: { id: req.params.id } });
+  const existing = await prisma.order.findFirst({
+    where: { id: req.params.id, ...shopFilter(req) },
+  });
   if (!existing) return res.status(404).json({ error: "Commande introuvable" });
 
   const next = parsed.data.status;
@@ -397,6 +435,7 @@ router.patch("/:id/status", async (req, res) => {
   if (!allowed.includes(next)) {
     await logActivity({
       employeeId: req.auth!.id,
+      shopId: existing.shopId,
       action: "ORDER_STATUS_REFUSED",
       entityType: "Order",
       entityId: existing.id,
@@ -408,11 +447,12 @@ router.patch("/:id/status", async (req, res) => {
   }
 
   const order = await prisma.order.update({
-    where: { id: req.params.id },
+    where: { id: existing.id },
     data: { status: next },
   });
   await logActivity({
     employeeId: req.auth!.id,
+    shopId: order.shopId,
     action: "ORDER_STATUS_CHANGED",
     entityType: "Order",
     entityId: order.id,

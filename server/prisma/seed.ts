@@ -12,7 +12,17 @@ const prisma = new PrismaClient();
 
 const isProduction = process.env.NODE_ENV === "production";
 
+// Fixed id so the data migration that backfilled pre-multi-laverie rows and
+// this seed agree on the same shop instead of creating a second one.
+const DEFAULT_SHOP_ID = "shop_principal";
+
 async function main() {
+  const defaultShop = await prisma.shop.upsert({
+    where: { id: DEFAULT_SHOP_ID },
+    update: {},
+    create: { id: DEFAULT_SHOP_ID, name: process.env.SHOP_NAME ?? "Pressing principal" },
+  });
+
   // In production there is deliberately NO default credentials. A public repo
   // shipping admin@pressing.local / admin123 would be an immediate full-admin
   // takeover on any new deployment. The operator must supply both variables;
@@ -86,9 +96,11 @@ async function main() {
   ];
 
   for (const article of articles) {
-    const existing = await prisma.article.findFirst({ where: { name: article.name } });
+    const existing = await prisma.article.findFirst({
+      where: { name: article.name, shopId: defaultShop.id },
+    });
     if (!existing) {
-      await prisma.article.create({ data: article });
+      await prisma.article.create({ data: { ...article, shopId: defaultShop.id } });
     }
   }
   console.log("Articles de démonstration créés.");

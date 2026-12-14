@@ -34,18 +34,37 @@ export interface PaginatedResult<T> {
   pageSize: number;
 }
 
+/**
+ * A laverie (shop). The owner runs several of them; every business row
+ * belongs to exactly one, and the active one is sent as X-Shop-Id by api().
+ */
+export interface Shop {
+  id: string;
+  name: string;
+  address?: string | null;
+  phone?: string | null;
+  active: boolean;
+  createdAt: string;
+  _count?: { employees: number; orders: number; clients: number };
+}
+
 export interface Employee {
   id: string;
   name: string;
   email: string;
   role: Role;
   active: boolean;
+  /** Laverie the employee works in. NULL for the owner (ADMIN). */
+  shopId?: string | null;
+  shopName?: string | null;
+  shop?: { id: string; name: string } | null;
   /** True while the account still has a bootstrap/admin-set password. */
   mustChangePassword?: boolean;
 }
 
 export interface Client {
   id: string;
+  shopId: string;
   name: string;
   phone: string;
   email?: string | null;
@@ -55,6 +74,7 @@ export interface Client {
 
 export interface Article {
   id: string;
+  shopId: string;
   name: string;
   category: ArticleCategory | null;
   price: number;
@@ -79,6 +99,8 @@ export interface Payment {
 
 export interface Order {
   id: string;
+  shopId: string;
+  shop?: { id: string; name: string };
   reference: string;
   status: OrderStatus;
   client: Client;
@@ -91,6 +113,7 @@ export interface Order {
 
 export interface StockItem {
   id: string;
+  shopId: string;
   name: string;
   unit: string;
   quantity: number;
@@ -111,6 +134,7 @@ export interface StockMovement {
 
 export interface Expense {
   id: string;
+  shopId: string;
   label: string;
   category: ExpenseCategory | null;
   amount: number;
@@ -136,6 +160,8 @@ export const ROLE_LABELS: Record<Role, string> = {
 
 export interface ActivityLog {
   id: string;
+  shopId?: string | null;
+  shop?: { id: string; name: string } | null;
   employee: { id: string; name: string } | null;
   action: string;
   entityType: string;
@@ -152,6 +178,7 @@ export const ACTIVITY_ENTITY_TYPES = [
   "Payment",
   "Employee",
   "Expense",
+  "Shop",
 ] as const;
 
 export const ACTIVITY_ENTITY_LABELS: Record<string, string> = {
@@ -162,6 +189,7 @@ export const ACTIVITY_ENTITY_LABELS: Record<string, string> = {
   Payment: "Paiement",
   Employee: "Employé",
   Expense: "Dépense",
+  Shop: "Laverie",
 };
 
 export const ACTIVITY_ACTION_LABELS: Record<string, string> = {
@@ -188,4 +216,8 @@ export const ACTIVITY_ACTION_LABELS: Record<string, string> = {
   EXPENSE_CREATED: "Dépense créée",
   EXPENSE_UPDATED: "Dépense modifiée",
   EXPENSE_DELETED: "Dépense supprimée",
+  EMPLOYEE_SHOP_CHANGED: "Employé changé de laverie",
+  SHOP_CREATED: "Laverie créée",
+  SHOP_UPDATED: "Laverie modifiée",
+  SHOP_REACTIVATED: "Laverie réactivée",
 };

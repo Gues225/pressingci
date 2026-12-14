@@ -163,6 +163,43 @@ input, select {
   font-size: 13px;
 }
 
+/* Laverie switcher (owner) / assigned-shop badge (staff) */
+.shop-switcher {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.shop-switcher label {
+  opacity: 0.7;
+}
+
+.shop-switcher select {
+  width: 100%;
+}
+
+.shop-badge {
+  margin-top: 12px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--text);
+  opacity: 0.85;
+}
+
+.badge {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .user-box .role {
   color: var(--text);
   opacity: 0.7;

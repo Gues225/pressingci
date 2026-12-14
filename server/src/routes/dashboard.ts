@@ -1,9 +1,10 @@
 import { Router } from "express";
 import { prisma } from "../prisma";
 import { authenticate } from "../middleware/auth";
+import { resolveShop, shopFilter } from "../shopScope";
 
 const router = Router();
-router.use(authenticate);
+router.use(authenticate, resolveShop);
 
 // "Today"/"this month" are business-local concepts. Comparing via
 // toISOString() (UTC) would put late-evening activity into the wrong day
@@ -16,14 +17,16 @@ function localDateKey(date: Date) {
   return `${year}-${month}-${day}`;
 }
 
-router.get("/summary", async (_req, res) => {
+router.get("/summary", async (req, res) => {
+  const scope = shopFilter(req);
   const [orders, clientCount, stockItems, expenses] = await Promise.all([
     prisma.order.findMany({
+      where: scope,
       include: { items: true, payments: true, client: true },
     }),
-    prisma.client.count(),
-    prisma.stockItem.findMany({ where: { active: true } }),
-    prisma.expense.findMany(),
+    prisma.client.count({ where: scope }),
+    prisma.stockItem.findMany({ where: { ...scope, active: true } }),
+    prisma.expense.findMany({ where: scope }),
   ]);
 
   const now = new Date();

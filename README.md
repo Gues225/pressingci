@@ -7,6 +7,29 @@ Le dépôt contient deux projets npm indépendants, sans outillage de workspace 
 - `server/` — API REST Express + TypeScript, ORM Prisma, base SQLite.
 - `client/` — SPA React + TypeScript (Vite), qui appelle l'API via un proxy `/api` en dev.
 
+## Plusieurs laveries
+
+Le propriétaire peut gérer plusieurs laveries depuis la même application. Chaque laverie est un espace étanche : ses clients, ses articles (et donc ses tarifs), ses commandes, son stock, ses dépenses, son journal et ses employés.
+
+| Rôle | Rattachement | Portée |
+| --- | --- | --- |
+| `ADMIN` (propriétaire) | aucune laverie (`shopId = null`) | toutes les laveries, avec un sélecteur dans le menu latéral |
+| `GERANT` | une laverie obligatoire | uniquement sa laverie |
+| `CAISSIER` | une laverie obligatoire | uniquement sa laverie |
+
+Concrètement :
+
+- Le sélecteur de laverie en haut du menu latéral choisit la laverie **affichée et alimentée** par toutes les pages. « Toutes les laveries » donne la vue consolidée (lecture seule en pratique : l'API refuse les créations tant qu'aucune laverie n'est choisie).
+- Un gérant ou un caissier ne voit pas le sélecteur : l'API le force sur sa laverie, quel que soit l'en-tête envoyé.
+- Un même numéro de téléphone client, ou le même numéro de commande `CMD-2026-0001`, peut exister dans deux laveries : les unicités sont par laverie.
+- Les reçus et factures PDF impriment le nom de la laverie en tête, pour éviter de mélanger deux documents identiques.
+- L'écran **Laveries** (propriétaire uniquement) permet de créer, renommer, fermer et rouvrir une laverie ; l'API refuse de fermer la dernière laverie ouverte.
+- L'écran **Employés** permet de choisir la laverie à la création et de réaffecter un employé ensuite.
+
+Techniquement, la laverie active est transmise par l'en-tête `X-Shop-Id` (ou `?shopId=`), et résolue côté serveur dans `server/src/shopScope.ts`. Les migrations ont repris les données existantes d'une installation mono-laverie sur une laverie par défaut (`shop_principal`, nom modifiable via `SHOP_NAME` au seed) : une base existante continue donc de fonctionner sans intervention.
+
+Limites assumées à ce stade : il n'y a pas de session de caisse (ouverture/clôture de tiroir-caisse) — les paiements sont enregistrés commande par commande ; et un article du catalogue n'est pas rattaché nommément aux produits consommables qu'il utilise (le stock de produits est suivi séparément dans **Stock**).
+
 ## Installation
 
 1. Cloner le dépôt puis se placer à sa racine.

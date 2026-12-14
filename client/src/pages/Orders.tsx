@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { api, downloadFile } from "../api";
+import { useAuth } from "../auth/AuthContext";
 import type { Article, Client, Order, OrderStatus, PaginatedResult, PaymentMethod } from "../types";
 import { STATUS_LABELS } from "../types";
 import { useToast } from "../components/ToastContext";
@@ -21,6 +22,11 @@ export function isOverdue(order: Order) {
 
 export default function Orders() {
   const { showToast } = useToast();
+  // When the owner hasn't picked a laverie, the list mixes every shop's
+  // orders: without a column saying which one, two "CMD-2026-0001" rows
+  // would look like a duplicate.
+  const { activeShopId } = useAuth();
+  const showShopColumn = !activeShopId;
   const [result, setResult] = useState<PaginatedResult<Order> | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
@@ -294,6 +300,7 @@ export default function Orders() {
             <th className="sortable" onClick={() => toggleSort("reference")}>
               Référence <span className="sort-arrow">{sortIndicator("reference")}</span>
             </th>
+            {showShopColumn && <th>Laverie</th>}
             <th>Client</th>
             <th className="sortable" onClick={() => toggleSort("status")}>
               Statut <span className="sort-arrow">{sortIndicator("status")}</span>
@@ -310,6 +317,7 @@ export default function Orders() {
           {result?.items.map((order) => (
             <tr key={order.id} className={isOverdue(order) ? "overdue-row" : undefined}>
               <td>{order.reference}</td>
+              {showShopColumn && <td>{order.shop?.name ?? "—"}</td>}
               <td>{order.client.name}</td>
               <td>
                 <select
@@ -357,7 +365,7 @@ export default function Orders() {
           ))}
           {result && result.items.length === 0 && (
             <tr>
-              <td colSpan={7}>Aucune commande trouvée.</td>
+              <td colSpan={showShopColumn ? 8 : 7}>Aucune commande trouvée.</td>
             </tr>
           )}
         </tbody>
