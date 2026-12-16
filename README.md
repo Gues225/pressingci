@@ -80,7 +80,7 @@ Le déploiement de production est **entièrement sur Vercel**. Les trois couches
 ```
 navigateur ──HTTPS──> pressingci.vercel.app
                        ├─ /              SPA React (fichiers statiques client/dist)
-                       └─ /api/*         Function Vercel (Express via serverless-http)
+                       └─ /api/*         Function Vercel (Express appele directement)
                                            └─ Prisma + adaptateur libSQL ──> Turso
 ```
 

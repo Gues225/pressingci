@@ -8,7 +8,7 @@ A dry-cleaning/laundry shop management app ("gestion du pressing"): clients, ord
 
 - `server/` — Express + TypeScript REST API, Prisma ORM, local SQLite in dev, Turso/libSQL via Prisma's driver adapter in production.
 - `client/` — React + TypeScript SPA (Vite), talks to the API via a `/api` dev proxy.
-- `api/[...path].ts` — Vercel Function wrapping the Express app with `serverless-http`; root `vercel.json` serves `client/dist` and routes `/api/*` to it.
+- `api/[...path].ts` — Vercel Function calling the Express app directly with the runtime's `(req, res)`; root `vercel.json` serves `client/dist` and routes `/api/*` to it. `serverless-http` is intentionally not used (AWS/Azure-only adapter: with Vercel's `(req, res)` it never ends the response and times out).
 
 ## Commands
 
@@ -135,7 +135,7 @@ Auth went through two designs. The current one:
 ### Deployment
 Production is Vercel-only: one project serves the SPA, the API and the database connection. Everything is gated on `NODE_ENV=production`:
 
-- On Vercel the SPA is served by the platform's static layer (`outputDirectory: client/dist` in the root `vercel.json`), and `api/[...path].ts` wraps the Express `app` in `serverless-http` for `/api/*`. `app.ts` therefore skips its own `express.static(client/dist)` + catch-all when `VERCEL` is set — the function bundle doesn't contain `client/dist`. Bare-Node/self-hosted production still uses that static-serving path, so dev and self-hosting stay single-origin. The API 404 handler still runs before the SPA fallback so unknown `/api/*` paths return JSON.
+- On Vercel the SPA is served by the platform's static layer (`outputDirectory: client/dist` in the root `vercel.json`), and `api/[...path].ts` calls the Express `app(req, res)` directly for `/api/*` — Vercel passes real Node request/response objects, which Express consumes as-is. `app.ts` therefore skips its own `express.static(client/dist)` + catch-all when `VERCEL` is set — the function bundle doesn't contain `client/dist`. Bare-Node/self-hosted production still uses that static-serving path, so dev and self-hosting stay single-origin. The API 404 handler still runs before the SPA fallback so unknown `/api/*` paths return JSON. The SPA rewrite in `vercel.json` uses a negative lookahead (`/((?!api/).*)`) so it cannot swallow `/api/*`.
 - `bootstrap.ts`'s `ensureDatabaseReady()` refuses to serve anything in production if `JWT_SECRET` is unset, still the `.env.example` placeholder, or shorter than 32 characters — both `index.ts` (bare Node) and the Vercel function call it before starting/serving, so a copy-pasted dev `.env` fails loudly instead of silently signing tokens with a known secret.
 - `app.set("trust proxy", ...)` from `TRUST_PROXY` (defaults to 1 in production, false elsewhere) so the real client IP/protocol (not the reverse proxy's) is what the login rate limiter and the `Secure` cookie check see. A wrong value is what makes `X-Forwarded-For` spoofable, hence the explicit override.
 - The session cookie's `Secure` flag means the app **only works over HTTPS** in production — there's no dev-mode bypass, so it must sit behind a TLS-terminating reverse proxy or hosting platform.
