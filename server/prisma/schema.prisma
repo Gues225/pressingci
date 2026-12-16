@@ -1,5 +1,9 @@
 generator client {
   provider = "prisma-client-js"
+  // Prisma 5 still gates driver adapters behind a preview flag. It is what
+  // lets the very same generated client talk to a local SQLite file in dev
+  // and to Turso/libSQL over HTTP in production.
+  previewFeatures = ["driverAdapters"]
 }
 
 datasource db {

@@ -118,7 +118,11 @@ app.use("/api", (_req, res) => res.status(404).json({ error: "Route introuvable"
 // dev server, so this process serves the client's static build directly:
 // one origin, one process, and (not incidentally) no cross-origin cookie
 // complications for the session cookie described in CLAUDE.md.
-if (process.env.NODE_ENV === "production") {
+// On Vercel the SPA is served by the platform's static layer (see root
+// vercel.json), not by this process: the function bundle does not contain
+// client/dist. Everywhere else (bare Node / the legacy container) Express
+// still serves it so dev and self-hosted production stay one origin.
+if (process.env.NODE_ENV === "production" && !process.env.VERCEL) {
   const clientDist = path.join(__dirname, "..", "..", "client", "dist");
   app.use(
     express.static(clientDist, {

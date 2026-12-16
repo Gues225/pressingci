@@ -25,6 +25,12 @@ function mockAuthFetch(loginResponse: { status: number; body: unknown }) {
       if (url.includes("/auth/me")) {
         return { status: 401, ok: false, json: async () => ({ error: "Authentification requise" }) };
       }
+      // A successful ADMIN login makes AuthContext load the laverie list. It
+      // must be an array — the login body would otherwise be stored as `shops`
+      // and `shops.find(...)` would throw during render.
+      if (url.includes("/shops")) {
+        return { status: 200, ok: true, json: async () => [] };
+      }
       return {
         status: loginResponse.status,
         ok: loginResponse.status >= 200 && loginResponse.status < 300,

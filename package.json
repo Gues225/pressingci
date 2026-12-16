@@ -1,0 +1,30 @@
+{
+  "name": "pressingci",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Full-stack Vercel deployment: React SPA + Express API function + Turso database.",
+  "scripts": {
+    "postinstall": "prisma generate --schema server/prisma/schema.prisma",
+    "build": "npm --prefix client run build && npm --prefix server run build",
+    "db:generate:schema": "npm --prefix server run db:generate:schema"
+  },
+  "dependencies": {
+    "@libsql/client": "0.8.1",
+    "@prisma/adapter-libsql": "5.22.0",
+    "@prisma/client": "^5.20.0",
+    "bcryptjs": "^2.4.3",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.22.3",
+    "express-rate-limit": "^8.6.2",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.2",
+    "pdfkit": "^0.19.1",
+    "serverless-http": "^3.2.0"
+  },
+  "devDependencies": {
+    "prisma": "5.22.0",
+    "typescript": "^5.5.4"
+  }
+}

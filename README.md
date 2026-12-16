@@ -4,7 +4,7 @@ Application de gestion pour un pressing / laverie : clients, commandes (avec art
 
 Le dépôt contient deux projets npm indépendants, sans outillage de workspace pour les relier :
 
-- `server/` — API REST Express + TypeScript, ORM Prisma, base SQLite.
+- `server/` — API REST Express + TypeScript, ORM Prisma, base SQLite en développement et Turso/libSQL en production sur Vercel.
 - `client/` — SPA React + TypeScript (Vite), qui appelle l'API via un proxy `/api` en dev.
 
 ## Plusieurs laveries
@@ -36,7 +36,7 @@ Techniquement, la laverie active est transmise par l'en-tête `X-Shop-Id` (ou `?
 
 Limite assumée : une commande ne peut être déduite du stock qu'une seule fois (le stock n'est pas réintégré si la commande est annulée ou modifiée après déduction ; il faut alors corriger via une entrée de stock).
 
-## Installation
+## Installation (développement)
 
 1. Cloner le dépôt puis se placer à sa racine.
 
@@ -73,90 +73,60 @@ Limite assumée : une commande ne peut être déduite du stock qu'une seule fois
 
 5. Ouvrir http://localhost:5173 et se connecter avec `admin@pressing.local` / `admin123` (identifiants de **développement** : `npm run seed` ne les crée jamais en production).
 
-## Déploiement
+## Déploiement (Vercel + Turso)
 
-En production, `server` sert directement les fichiers statiques du client (une seule origine, un seul processus, un seul port) — il n'y a donc rien à configurer côté CORS ou cookies cross-origin.
-
-### Générique (n'importe quel hébergeur Node.js)
-
-1. Construire les deux projets :
-
-   ```bash
-   cd client && npm install && npm run build   # -> client/dist
-   cd ../server && npm install && npm run build # -> server/dist
-   ```
-
-2. Sur la machine/le service de production, définir les variables d'environnement (pas de fichier `.env` copié tel quel) :
-   - `NODE_ENV=production`
-   - `JWT_SECRET` — un secret réel et aléatoire d'au moins 32 caractères ; le serveur refuse de démarrer si c'est encore la valeur d'exemple.
-   - `DATABASE_URL` — chemin vers le fichier SQLite, **sur un disque persistant** (beaucoup d'hébergeurs ont un système de fichiers éphémère qui efface la base à chaque redéploiement/redémarrage).
-   - `PORT` — port d'écoute (optionnel, 4000 par défaut).
-   - `ADMIN_EMAIL` / `ADMIN_PASSWORD` — compte admin initial, créé une seule fois sur une base vide. **Sans ces variables, aucun compte n'est créé en production** : le mot de passe de démonstration n'existe plus. Le compte doit changer son mot de passe à la première connexion.
-
-3. Appliquer les migrations puis démarrer :
-
-   ```bash
-   cd server
-   npx prisma migrate deploy
-   ADMIN_EMAIL=vous@exemple.com ADMIN_PASSWORD='mot-de-passe-long-et-unique' npm run seed
-   node dist/index.js
-   ```
-
-4. Le cookie de session est marqué `Secure` en production : l'application doit être servie en HTTPS (via le reverse proxy ou l'hébergeur), sinon aucune session ne pourra se maintenir.
-
-### Sur Railway, avec un nom de domaine (recommandé)
-
-Le dépôt contient un `Dockerfile` (multi-stage : build du client, puis build+run du serveur qui sert `client/dist`) et un `railway.json` (builder Docker + healthcheck sur `/api/health`), prêts à l'emploi pour [Railway](https://railway.app).
-
-1. **Pousser le dépôt sur GitHub** (Railway déploie depuis un dépôt Git) :
-
-   ```bash
-   git remote add origin https://github.com/<votre-compte>/<nom-du-repo>.git
-   git push -u origin master
-   ```
-
-2. **Créer un projet Railway** → "Deploy from GitHub repo" → sélectionner ce dépôt. Railway détecte le `Dockerfile` automatiquement.
-
-3. **Ajouter un volume persistant** (obligatoire — SQLite est un fichier) : dans l'onglet "Volumes" du service, créer un volume monté sur `/data`.
-
-4. **Définir les variables d'environnement** du service :
-   - `NODE_ENV=production`
-   - `JWT_SECRET` — générer un secret aléatoire, ex. `openssl rand -base64 32`
-   - `DATABASE_URL=file:/data/prod.db` (doit pointer dans le volume monté à l'étape 3)
-   - `ADMIN_EMAIL` et `ADMIN_PASSWORD` — compte admin initial créé au premier démarrage sur une base vide. Choisissez un mot de passe d'au moins 12 caractères ; il devra être changé à la première connexion. Sans ces variables, aucun compte admin n'est créé.
-
-   Railway fournit `PORT` automatiquement — rien à faire de ce côté.
-
-5. **Déployer.** Railway build l'image et démarre le conteneur ; `npx prisma migrate deploy` s'exécute avant `node dist/index.js` (voir le `CMD` du `Dockerfile`), donc la base est migrée automatiquement à chaque déploiement. Le conteneur tourne en utilisateur non privilégié `node` ; le volume `/data` est réaligné sur cet utilisateur au démarrage.
-
-6. **Se connecter avec le domaine gratuit fourni par Railway** (`<projet>.up.railway.app`, HTTPS déjà actif) pour vérifier que tout fonctionne avant de brancher un domaine personnalisé.
-
-7. **Acheter un nom de domaine** chez un registrar (Cloudflare Registrar, Namecheap, OVH, etc. — quelques euros/an). C'est un achat que vous devez faire vous-même.
-
-8. **Brancher le domaine sur Railway** : dans l'onglet "Settings" → "Networking" du service, "Custom Domain", entrer le domaine acheté. Railway indique un enregistrement DNS (`CNAME`, ou `A`+`TXT`) à créer chez votre registrar. Une fois le DNS propagé (de quelques minutes à quelques heures), Railway émet automatiquement un certificat HTTPS pour ce domaine.
-
-9. Se connecter à `https://<votre-domaine>` avec `ADMIN_EMAIL` / `ADMIN_PASSWORD`. L'application impose immédiatement le choix d'un mot de passe personnel avant d'accéder aux données.
-
-### Frontend sur Vercel, API sur Railway
-
-Vercel ne peut pas héberger l'API telle quelle : une fonction serverless n'a pas de disque inscriptible permanent, alors que `DATABASE_URL` pointe vers un fichier SQLite. Un déploiement « tout Vercel » perdrait les données à chaque invocation. La répartition supportée est donc **SPA statique sur Vercel + API Express sur Railway**, avec une réécriture `/api/*` faite par Vercel côté serveur (`vercel.json`) :
+Le déploiement de production est **entièrement sur Vercel**. Les trois couches vivent dans le même projet Vercel :
 
 ```
-navigateur ──HTTPS──> pressingci.vercel.app ──/api/*──> <api>.up.railway.app
-                      (fichiers statiques)              (Express + SQLite + volume)
+navigateur ──HTTPS──> pressingci.vercel.app
+                       ├─ /              SPA React (fichiers statiques client/dist)
+                       └─ /api/*         Function Vercel (Express via serverless-http)
+                                           └─ Prisma + adaptateur libSQL ──> Turso
 ```
 
-Le navigateur ne voit qu'une seule origine, donc le cookie `__Host-pressing_session`, l'absence de CORS et `SameSite=Lax` fonctionnent exactement comme en déploiement monolithique.
+Le navigateur ne voit qu'une seule origine : le cookie de session `__Host-pressing_session`, l'absence de CORS et `SameSite=Lax` fonctionnent comme en développement.
 
-1. **Déployer d'abord l'API** en suivant la section Railway ci-dessus, et noter son domaine (`https://<projet>.up.railway.app`).
-2. **Renseigner ce domaine dans `vercel.json`**, à la place de `https://api-a-remplacer.up.railway.app` (il n'y a pas de variable d'environnement dans une destination de réécriture Vercel : la valeur est écrite en dur dans le fichier).
-3. **Déployer** le client :
+Une fonction Vercel n'a pas de disque inscriptible persistant : **SQLite local est réservé au développement**. En production, `TURSO_DATABASE_URL` active l'adaptateur `@prisma/adapter-libsql`, qui parle à Turso en HTTP. Au premier démarrage à froid, la fonction crée le schéma et les données initiales de façon idempotente (`server/src/bootstrap.ts`) : il n'y a donc **aucune commande `prisma migrate deploy` à lancer en production**, et aucun compte de démonstration n'est créé.
+
+### Mise en place
+
+1. **Créer la base Turso** et l'ajouter au projet Vercel via le marketplace (ou créer la base dans le dashboard Turso, puis copier `TURSO_DATABASE_URL` et `TURSO_AUTH_TOKEN` dans les variables d'environnement Vercel).
+
+2. **Configurer les variables d'environnement** du projet Vercel (`Settings` → `Environment Variables`) :
+
+   | Variable | Valeur |
+   | --- | --- |
+   | `TURSO_DATABASE_URL` | `libsql://<votre-base>.turso.io` (fournie par le marketplace) |
+   | `TURSO_AUTH_TOKEN` | jeton d'accès à la base (fourni par le marketplace) |
+   | `JWT_SECRET` | secret aléatoire d'au moins 32 caractères, ex. `openssl rand -base64 32` |
+   | `ADMIN_EMAIL` | email du compte propriétaire initial |
+   | `ADMIN_PASSWORD` | mot de passe d'au moins 12 caractères, changé à la première connexion |
+   | `SHOP_NAME` | *(optionnel)* nom de la laverie créée sur une base vide |
+
+   Ne jamais mettre `dev-only-change-this-secret` ni le mot de passe de démonstration en production : le serveur refuse de démarrer avec le secret d'exemple, et le seed ne crée aucun compte de démonstration en production.
+
+3. **Laisser `rootDirectory` vide** dans la configuration du projet Vercel : la configuration `vercel.json` est à la **racine** du dépôt. Le projet doit déployer depuis la racine, pas depuis `client/`.
+
+4. **Déployer** (depuis la racine du dépôt) :
 
    ```bash
+   npm install
    npx vercel --prod
    ```
 
-   Le projet Vercel est configuré en `vercel.json` : `npm --prefix client ci`, `npm --prefix client run build`, sortie `client/dist`, repli SPA vers `index.html` pour les routes React Router, et en-têtes de sécurité (CSP identique à celle de `helmet`, HSTS, `X-Frame-Options: DENY`) puisque Vercel sert le HTML et non plus Express.
-4. **Mettre à jour le HTTPS de l'API** : ajouter `TRUST_PROXY=1` côté Railway (déjà la valeur par défaut en production) pour que le cookie `Secure` et le rate-limit voient le bon protocole. Si le rate-limit global regroupe tous les visiteurs derrière une même IP, augmenter `TRUST_PROXY` d'un cran (Vercel ajoute un saut dans `X-Forwarded-For`).
+   `vercel.json` définit l'installation des trois `package.json`, le build du client puis du serveur, la sortie statique `client/dist`, le repli SPA vers `index.html` pour les routes React Router, la fonction `api/[...path].ts` pour `/api/*`, et les en-têtes de sécurité (CSP, HSTS, `X-Frame-Options: DENY`).
+
+5. **Vérifier** `https://pressingci.vercel.app/api/health`, puis se connecter avec `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Le mot de passe initial est marqué « à changer » : l'application impose le choix d'un mot de passe personnel avant tout accès aux données.
+
+### Évolution du schéma
+
+Prisma Migrate ne pilote pas une URL `libsql://` via le driver adapter. Pour un changement de schéma :
+
+```bash
+cd server
+npm run db:generate:schema
+```
+
+Cette commande régénère `server/src/tursoSchema.ts` depuis `prisma/schema.prisma` avec `prisma migrate diff --from-empty --to-schema-datamodel` et rend les `CREATE TABLE` / `CREATE INDEX` idempotents. Pour un changement sur une table **déjà existante** (nouvelle colonne, etc.), ajouter l'`ALTER TABLE ... ADD COLUMN` idempotent correspondant dans ce fichier, puis redéployer. Le script de génération est documenté dans `server/scripts/generate-turso-schema.mjs`.
 
 Voir [CLAUDE.md](CLAUDE.md) pour le détail de l'architecture, des commandes disponibles et des conventions du projet.
